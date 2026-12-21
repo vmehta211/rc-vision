@@ -69,6 +69,7 @@ final class AppModel: ObservableObject {
         distributor.add(encoder)
         let race = race
         encoder.frameProvider = { race.streamingFrame(for: $0) }
+        race.onLapAnnouncement = { [weak self] text in DispatchQueue.main.async { self?.announcer.sayLap(text) } }
         race.onStartTone = { [weak self] in DispatchQueue.main.async { self?.announcer.goTone() } }
         race.onPriorityAnnouncement = { [weak self] text in DispatchQueue.main.async { self?.announcer.sayPriority(text) } }
         race.onBuzzer = { [weak self] in DispatchQueue.main.async { self?.announcer.buzz() } }

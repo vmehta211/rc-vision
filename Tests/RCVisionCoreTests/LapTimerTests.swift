@@ -127,6 +127,43 @@ final class LapTimerTests: XCTestCase {
             XCTAssertEqual(timer.startPhase,"practice"); XCTAssertNil(timer.startTimestamp)
         }
     }
+    func testBoundaryCountsFollowCaptureTimeAcrossLapTransitions() throws {
+        var timer = LapTimer(requiresPractice:false); timer.setLine(line); timer.setBoundaryMonitoring(true)
+        observe(&timer,y:0.4,t:1); observe(&timer,y:0.6,t:1.1)
+        XCTAssertEqual(timer.recordBoundaryCrossing(timestamp:1.5),1)
+        XCTAssertEqual(timer.recordBoundaryCrossing(timestamp:2),1)
+        XCTAssertEqual(timer.snapshot(at:3).currentLapBoundaryCrossings,2)
+        timer.breakContinuity(); observe(&timer,y:0.4,t:4)
+        guard case .completed(let lap)? = observe(&timer,y:0.6,t:4.1) else { return XCTFail("Lap expected") }
+        XCTAssertEqual(lap.boundaryCrossings,2); XCTAssertEqual(timer.snapshot(at:4.1).currentLapBoundaryCrossings,0)
+        XCTAssertEqual(timer.recordBoundaryCrossing(timestamp:lap.crossingTimestamp-0.01),1,"Late confirmation belongs to the previous lap")
+        XCTAssertEqual(timer.recentLaps.last?.boundaryCrossings,3)
+        XCTAssertEqual(timer.snapshot(at:4.2).currentLapBoundaryCrossings,0)
+        XCTAssertEqual(timer.recordBoundaryCrossing(timestamp:lap.crossingTimestamp),2,"The crossing instant begins the next lap")
+        XCTAssertEqual(timer.snapshot(at:4.2).currentLapBoundaryCrossings,1)
+        let encoded = try JSONEncoder().encode(timer.recentLaps[0])
+        XCTAssertEqual(try JSONDecoder().decode(LapRecord.self,from:encoded).boundaryCrossings,3)
+    }
+    func testPracticeExitsDoNotCarryIntoTimedLapOne() {
+        var timer = LapTimer(); timer.setBoundaryMonitoring(true); practiceApproach(&timer)
+        XCTAssertNil(timer.recordBoundaryCrossing(timestamp:5))
+        XCTAssertEqual(timer.snapshot(at:10.2).currentLapBoundaryCrossings,1)
+        for i in 103...151 { observe(&timer,y:0.44,t:Double(i)/10) }
+        observe(&timer,y:0.48,t:15.2); observe(&timer,y:0.52,t:15.3)
+        XCTAssertTrue(timer.snapshot(at:15.3).running)
+        XCTAssertEqual(timer.snapshot(at:15.3).currentLapBoundaryCrossings,0)
+        XCTAssertEqual(timer.recordBoundaryCrossing(timestamp:15.4),1)
+        timer.reset(); XCTAssertEqual(timer.snapshot(at:16).currentLapBoundaryCrossings,0)
+    }
+    func testBoundaryCountsStayUnknownWithoutMonitoringAndLegacyRecordsDecode() throws {
+        var timer = LapTimer(requiresPractice:false); timer.setLine(line)
+        observe(&timer,y:0.4,t:1); observe(&timer,y:0.6,t:1.1)
+        XCTAssertNil(timer.recordBoundaryCrossing(timestamp:2)); XCTAssertNil(timer.snapshot(at:2).currentLapBoundaryCrossings)
+        timer.breakContinuity(); observe(&timer,y:0.4,t:4); observe(&timer,y:0.6,t:4.1)
+        XCTAssertNil(timer.recentLaps.last?.boundaryCrossings)
+        let old = try JSONDecoder().decode(LapRecord.self,from:Data("{\"number\":1,\"seconds\":10,\"crossingTimestamp\":20}".utf8))
+        XCTAssertNil(old.boundaryCrossings)
+    }
     func testCoordinatesAndCommandsRejectMalformedInput() {
         XCTAssertFalse(TrackBox(x: .nan, y: 0, width: 0.1, height: 0.1).isValid)
         XCTAssertFalse(TrackBox(x: 0.95, y: 0.2, width: 0.1, height: 0.1).isValid)

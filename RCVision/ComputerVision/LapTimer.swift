@@ -4,11 +4,16 @@ public struct LapRecord: Codable, Equatable {
     public let number: Int
     public let seconds: Double
     public let crossingTimestamp: Double
+    public let boundaryCrossings: Int?
+    public init(number:Int,seconds:Double,crossingTimestamp:Double,boundaryCrossings:Int? = nil) {
+        self.number = number; self.seconds = seconds; self.crossingTimestamp = crossingTimestamp; self.boundaryCrossings = boundaryCrossings
+    }
 }
 
 public struct LapSnapshot: Codable {
     public let line: FinishLine?
     public let completedLaps: Int
+    public let currentLapBoundaryCrossings: Int?
     public let practicing: Bool
     public let startPhase: String
     public let countdown: Int?
@@ -41,6 +46,25 @@ public struct LapTimer {
     public private(set) var recentLaps: [LapRecord] = []
     public private(set) var bestLapSeconds: Double?
     public var voiceEnabled = true
+    private var boundaryMonitoring = false
+    private var lapCrossings = 0
+    private var practiceCrossings = 0
+    private var practiceStartTimestamp: Double?
+    public mutating func setBoundaryMonitoring(_ enabled:Bool) { boundaryMonitoring = enabled }
+    /// A delayed bounds confirmation belongs to the lap containing its first outside observation.
+    @discardableResult public mutating func recordBoundaryCrossing(timestamp:Double) -> Int? {
+        guard boundaryMonitoring, timestamp.isFinite else { return nil }
+        for i in recentLaps.indices.reversed() {
+            let lap = recentLaps[i]
+            if timestamp >= lap.crossingTimestamp-lap.seconds && timestamp < lap.crossingTimestamp {
+                if let count = lap.boundaryCrossings { recentLaps[i] = LapRecord(number:lap.number,seconds:lap.seconds,crossingTimestamp:lap.crossingTimestamp,boundaryCrossings:count+1) }
+                return lap.number
+            }
+        }
+        if let startTimestamp, timestamp >= startTimestamp { lapCrossings += 1; return completedLaps+1 }
+        if let practiceStartTimestamp, timestamp >= practiceStartTimestamp { practiceCrossings += 1 }
+        return nil
+    }
     public private(set) var practiceStarted = false
     public private(set) var practiceComplete = false
     private let requiresPractice: Bool
@@ -68,6 +92,7 @@ public struct LapTimer {
     public mutating func setLine(_ line: FinishLine) { guard line.isValid else { return }; self.line = line; reset() }
     public mutating func reset(clearLine: Bool = false) {
         if clearLine { line = nil }
+        lapCrossings = 0; practiceCrossings = 0; practiceStartTimestamp = nil
         clearStartSequence(); practiceStarted = false; practiceComplete = false
         completedLaps = 0; startTimestamp = nil; recentLaps.removeAll(); bestLapSeconds = nil
         anchor = nil; lastObservationTime = nil; previousSample = nil; pendingCrossing = nil; forwardDirection = nil; lastCrossingTime = nil
@@ -77,6 +102,7 @@ public struct LapTimer {
         reset(); completedLaps = results.completedLaps; recentLaps = results.recentLaps; bestLapSeconds = results.bestLapSeconds
     }
     public mutating func suspend() {
+        lapCrossings = 0; practiceCrossings = 0; practiceStartTimestamp = nil
         clearStartSequence(); startTimestamp = nil; practiceStarted = false; practiceComplete = false; forwardDirection = nil; lastCrossingTime = nil
         breakContinuity()
     }
@@ -153,23 +179,23 @@ public struct LapTimer {
         if requiresPractice && practiceStarted && !startArmed { return nil }
         self.lastCrossingTime = crossingTime
         if requiresPractice && !practiceStarted {
-            practiceStarted = true; forwardDirection = direction; return .practiceStarted
+            practiceStarted = true; practiceStartTimestamp = crossingTime; practiceCrossings = 0; forwardDirection = direction; return .practiceStarted
         }
         if startTimestamp == nil {
             practiceComplete = true
-            startTimestamp = crossingTime; forwardDirection = direction; return .started
+            lapCrossings = 0; startTimestamp = crossingTime; forwardDirection = direction; return .started
         }
         let duration = crossingTime - startTimestamp!
         completedLaps += 1
-        let record = LapRecord(number: completedLaps, seconds: duration, crossingTimestamp: crossingTime)
+        let record = LapRecord(number: completedLaps, seconds: duration, crossingTimestamp: crossingTime,boundaryCrossings:boundaryMonitoring ? lapCrossings : nil)
         recentLaps.append(record)
         if recentLaps.count > 20 { recentLaps.removeFirst(recentLaps.count - 20) }
         bestLapSeconds = min(bestLapSeconds ?? duration, duration)
-        startTimestamp = crossingTime
+        startTimestamp = crossingTime; lapCrossings = 0
         return .completed(record)
     }
     public func snapshot(at timestamp: Double) -> LapSnapshot {
-        LapSnapshot(line: line, completedLaps: completedLaps, practicing: practiceStarted && !practiceComplete, startPhase:startPhase,countdown:countdownStart == nil ? nil : countdownStep == 0 ? 3 : max(1,4-countdownStep),practiceComplete: practiceComplete, running: startTimestamp != nil,
+        LapSnapshot(line: line, completedLaps: completedLaps,currentLapBoundaryCrossings:boundaryMonitoring ? (startTimestamp != nil ? lapCrossings : practiceCrossings) : nil, practicing: practiceStarted && !practiceComplete, startPhase:startPhase,countdown:countdownStart == nil ? nil : countdownStep == 0 ? 3 : max(1,4-countdownStep),practiceComplete: practiceComplete, running: startTimestamp != nil,
                     elapsedSeconds: startTimestamp.map { max(0, timestamp - $0) } ?? 0,
                     lastLapSeconds: recentLaps.last?.seconds, bestLapSeconds: bestLapSeconds, recentLaps: recentLaps, voiceEnabled: voiceEnabled,
                     message: line == nil ? "Set the start/finish line" : startTimestamp == nil ? (startArmed ? "Go — cross the line to start timed lap 1" : countdownStart != nil ? "Countdown — hold still" : practiceStarted ? "Practice · stop before the line for the countdown" : "Cross the line to begin practice") : "Lap \(completedLaps + 1) running")

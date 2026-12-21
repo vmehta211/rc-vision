@@ -43,6 +43,23 @@ final class BoundaryTests: XCTestCase {
         m.reset(); XCTAssertEqual(m.snapshot.totalIncidents,0); XCTAssertEqual(m.snapshot.outer,outer)
         m.clearGeometry(); XCTAssertNil(m.snapshot.outer)
     }
+    func testLapCounterCountsOneExcursionAcrossLossAndCanRelabelLateConfirmation() {
+        var monitor = TrackBoundaryMonitor(); monitor.setOuter(outer); monitor.buzzerEnabled = false
+        var timer = LapTimer(requiresPractice:false); timer.setBoundaryMonitoring(true)
+        timer.setLine(FinishLine(a:TrackPoint(x:0.2,y:0.5),b:TrackPoint(x:0.8,y:0.5)))
+        _ = timer.observe(TrackPoint(x:0.5,y:0.4),timestamp:1); _ = timer.observe(TrackPoint(x:0.5,y:0.6),timestamp:1.1)
+        sample(&monitor,0.95,0.6,1.5)
+        if let incident = sample(&monitor,0.95,0.6,1.63), let lap = timer.recordBoundaryCrossing(timestamp:incident.timestamp) {
+            let updated = monitor.assignLap(incident,number:lap); XCTAssertEqual(updated.lapNumber,1); XCTAssertEqual(updated.phase,"timed")
+        } else { XCTFail("Confirmed exit expected") }
+        _ = monitor.observe(nil,timestamp:1.7,phase:"timed",lapNumber:1); timer.breakContinuity()
+        sample(&monitor,0.95,0.6,2); XCTAssertNil(sample(&monitor,0.95,0.6,2.15))
+        XCTAssertEqual(timer.snapshot(at:2.2).currentLapBoundaryCrossings,1)
+        sample(&monitor,0.5,0.6,2.3); sample(&monitor,0.5,0.6,2.45); sample(&monitor,0.5,0.6,2.6)
+        sample(&monitor,0.95,0.6,2.7)
+        if let incident = sample(&monitor,0.95,0.6,2.83) { _ = timer.recordBoundaryCrossing(timestamp:incident.timestamp) } else { XCTFail("New excursion expected") }
+        XCTAssertEqual(timer.snapshot(at:3).currentLapBoundaryCrossings,2); XCTAssertEqual(monitor.snapshot.totalIncidents,2)
+    }
     func testGapsCannotCompleteOutsideDwellAndHistoryStaysBounded() {
         var m = TrackBoundaryMonitor(); m.setOuter(outer)
         sample(&m,0.95,0.2,0); XCTAssertNil(sample(&m,0.95,0.2,1))

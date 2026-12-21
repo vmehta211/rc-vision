@@ -131,3 +131,14 @@ Date: 2026-12-20 (America/Los_Angeles).
 - Native camera/stream settings are session-local and reset on relaunch. Wi-Fi IPv4 URL discovery currently uses iPhone interface en0; IPv6-only networks are not covered.
 - Listener failures show an error and have a manual Restart server action. Network changes trigger automatic restart; the browser must use the new URL after an IP address change.
 - Thermal policy is a safeguard, not a validated sustained performance guarantee. 1080p/30, 4K and 60 FPS have no measured device results yet.
+
+## Concise lap announcements and boundary counts — 0.10.0 (11)
+
+- Lap results use the short “Lap 3, 10.64” phrasing, with a higher speech rate and priority over queued detection cues. A new best adds “Best.” Countdown timing is unchanged. Physical spoken intelligibility during driving remains a user check.
+- Each confirmed off-track excursion increments the current lap once. Stable reentry rearms counting; loss/reacquisition outside does not create another excursion. Counts use first outside capture PTS, including confirmations delayed across a lap transition. Practice counts do not carry into timed lap 1. No penalties are applied.
+- API snapshots, replay output, lap/debug events and completed-lap results carry optional boundary counts. Unknown legacy/unmonitored counts remain unknown. Session totals remain independent and include practice/waiting incidents.
+- Local fixture browser check: a synthetic lap displayed 12.34 s and 2 crossings; session total was 2. A 390 × 720 fullscreen check retained timer, lap count, lap exits and Start/Stop/Reset controls without overflow.
+
+- Validation: all 62 Swift package tests passed, including capture-time lap attribution, legacy decoding, practice isolation and excursion rearming through tracking loss. Signed Release iOS build and strict deep code signature verification passed; bundled viewer matches source.
+
+- Installed and launched 0.10.0 (11) over the paired iPhone’s Wi-Fi connection. Restored saved camera settings/course and completed results, and verified the new results table in the viewer served by the phone. Existing counts were reconstructed only where the full saved incident history was available; the race remains stopped.

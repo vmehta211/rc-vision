@@ -25,11 +25,12 @@ final class RaceTrackingConsumer: FrameConsumer {
     private let metrics: Metrics
     var recorder: DebugSessionRecorder?
     private var cueGate = TrackingCueGate()
-    private func announce(_ text: String, priority:Bool = false) {
+    private func announce(_ text: String, priority:Bool = false,lapResult:Bool = false) {
         recorder?.log("audioCueRequested", timestamp:engine.snapshot.car?.timestamp, fields:["text":text,"voiceEnabled":engine.snapshot.lap.voiceEnabled])
-        if engine.snapshot.lap.voiceEnabled { if priority { onPriorityAnnouncement(text) } else { onAnnouncement(text) } }
+        if engine.snapshot.lap.voiceEnabled { if lapResult { onLapAnnouncement(text) } else if priority { onPriorityAnnouncement(text) } else { onAnnouncement(text) } }
     }
     var onBuzzer: () -> Void = {}
+    var onLapAnnouncement: (String) -> Void = { _ in }
     var onStartTone: () -> Void = {}
     var onPriorityAnnouncement: (String) -> Void = { _ in }
     var onSilence: () -> Void = {}
@@ -127,6 +128,11 @@ final class RaceTrackingConsumer: FrameConsumer {
                         if let data = try? JSONEncoder().encode(incident), var fields = (try? JSONSerialization.jsonObject(with:data)) as? [String:Any] {
                             fields["penaltyApplied"] = false
                             fields["buzzerEnabled"] = result.snapshot.boundary.buzzerEnabled
+                            fields["confirmedAtCapturePTS"] = time
+                            if let lap = incident.lapNumber {
+                                let count = result.snapshot.lap.recentLaps.first { $0.number == lap }?.boundaryCrossings ?? (result.snapshot.lap.running && lap == result.snapshot.lap.completedLaps+1 ? result.snapshot.lap.currentLapBoundaryCrossings : nil)
+                                if let count { fields["lapBoundaryCrossings"] = count }
+                            }
                             recorder?.log("outOfBounds",timestamp:incident.timestamp,fields:fields)
                         }
                         if result.snapshot.boundary.buzzerEnabled { onBuzzer() }
@@ -146,11 +152,13 @@ final class RaceTrackingConsumer: FrameConsumer {
                             recorder?.log("startTone",timestamp:time); onSilence(); onStartTone()
                         case .started:
                             recorder?.log("timedLapsStarted", timestamp:time)
-                            announce("Timed lap \(result.snapshot.lap.completedLaps+1) started.")
+                            announce("Lap \(result.snapshot.lap.completedLaps+1).",lapResult:true)
                         case .completed(let lap):
-                            recorder?.log("lapCompleted", timestamp:lap.crossingTimestamp, fields:["lap":lap.number,"seconds":lap.seconds])
-                            let best = result.snapshot.lap.bestLapSeconds == lap.seconds && lap.number > 1 ? " New best lap." : ""
-                            announce(String(format:"Lap %d complete, %.2f seconds.%@ Lap %d started.",lap.number,lap.seconds,best,lap.number+1))
+                            var fields:[String:Any] = ["lap":lap.number,"seconds":lap.seconds]
+                            if let count = lap.boundaryCrossings { fields["boundaryCrossings"] = count }
+                            recorder?.log("lapCompleted", timestamp:lap.crossingTimestamp, fields:fields)
+                            let best = result.snapshot.lap.bestLapSeconds == lap.seconds && lap.number > 1 ? " Best." : ""
+                            announce(String(format:"Lap %d, %.2f.%@",lap.number,lap.seconds,best),lapResult:true)
                         }
                     }
                 }

@@ -94,7 +94,7 @@ while let sample = output.copyNextSampleBuffer() {
             case .countdownCancelled: events.append(["event":"countdownCancelled","time":time])
             case .go: events.append(["event":"startTone","time":time])
             case .started: events.append(["event": "started", "time": time])
-            case .completed(let lap): events.append(["event": "completed", "lap": lap.number, "seconds": lap.seconds, "crossingTimestamp": lap.crossingTimestamp])
+            case .completed(let lap): events.append(["event": "completed", "lap": lap.number, "seconds": lap.seconds, "crossingTimestamp": lap.crossingTimestamp,"boundaryCrossings":lap.boundaryCrossings.map { $0 as Any } ?? NSNull()])
             }
         }
     }

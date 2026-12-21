@@ -86,12 +86,13 @@ public final class RaceEngine {
         }
         if geometry.contains(command.action) { tracker.setDetectionRegion(DetectionRegion(outer:boundaries.snapshot.outer,exclusions:boundaries.snapshot.exclusions)) }
         if geometry.contains(command.action) && !["detectTape","cancelTape","tapeBoundary","tapeInfield","tapeLine"].contains(command.action) { courseRevision = UUID().uuidString }
+        timer.setBoundaryMonitoring(boundaries.snapshot.outer != nil)
         if !sessionActive { tracker.stop(); car = nil }
         if ["boundary","infield","clearBoundary","clearOuter","clearLine","clearInfield"].contains(command.action) { tape = TapeScanSnapshot() }
         if ["auto","select","stop"].contains(command.action) { boundaries.breakContinuity() }
         return true
     }
-    public func invalidateGeometry() { sessionActive = false; courseRevision = UUID().uuidString; manualSeedBox = nil; tape = TapeScanSnapshot(); boundaries.clearGeometry(); tracker.setDetectionRegion(nil); tracker.setStartLine(nil); timer.reset(clearLine: true); tracker.stop(); car = nil }
+    public func invalidateGeometry() { sessionActive = false; courseRevision = UUID().uuidString; manualSeedBox = nil; tape = TapeScanSnapshot(); boundaries.clearGeometry(); timer.setBoundaryMonitoring(false); tracker.setDetectionRegion(nil); tracker.setStartLine(nil); timer.reset(clearLine: true); tracker.stop(); car = nil }
     public func process(_ pixelBuffer: CVPixelBuffer, timestamp: Double) -> (snapshot: RaceSnapshot, event: LapEvent?, boundaryEvent: BoundaryIncident?) {
         guard timestamp.isFinite else { return (snapshot, nil, nil) }
         let size = (CVPixelBufferGetWidth(pixelBuffer),CVPixelBufferGetHeight(pixelBuffer))
@@ -117,8 +118,11 @@ public final class RaceEngine {
         latestTimestamp = timestamp
         if car?.acquired == true { timer.breakContinuity(); boundaries.breakContinuity() }
         let lap = timer.snapshot(at:timestamp)
-        let boundaryEvent = boundaries.observe(car?.box?.center,timestamp:timestamp,phase:lap.startPhase,lapNumber:lap.running ? lap.completedLaps+1 : nil)
-        let event = timer.observe(car?.box?.center, timestamp: timestamp, box:car?.box, stagingAllowed:boundaries.snapshot.isOutside != true)
+        timer.setBoundaryMonitoring(boundaries.snapshot.outer != nil)
+        var boundaryEvent = boundaries.observe(car?.box?.center,timestamp:timestamp,phase:lap.startPhase,lapNumber:lap.running ? lap.completedLaps+1 : nil)
+        var event = timer.observe(car?.box?.center, timestamp: timestamp, box:car?.box, stagingAllowed:boundaries.snapshot.isOutside != true)
+        if let incident = boundaryEvent, let number = timer.recordBoundaryCrossing(timestamp:incident.timestamp) { boundaryEvent = boundaries.assignLap(incident,number:number) }
+        if case .completed(let completed)? = event, let updated = timer.snapshot(at:timestamp).recentLaps.last, updated.number == completed.number { event = .completed(updated) }
         if case .started? = event { tracker.finishPractice() }
         return (snapshot, event, boundaryEvent)
     }

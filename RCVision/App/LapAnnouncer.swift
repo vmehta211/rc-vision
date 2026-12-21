@@ -8,7 +8,8 @@ final class LapAnnouncer: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDe
     private var speechPausedForAlert = false
     private var buzzer: AVAudioPlayer?
     private var startPlayer: AVAudioPlayer?
-    func sayPriority(_ text:String) { pendingCount = 0; speechPausedForAlert = false; synthesizer.stopSpeaking(at:.immediate); say(text) }
+    func sayPriority(_ text:String,rate:Float = AVSpeechUtteranceDefaultSpeechRate) { pendingCount = 0; speechPausedForAlert = false; synthesizer.stopSpeaking(at:.immediate); say(text,rate:rate) }
+    func sayLap(_ text:String) { sayPriority(text,rate:min(AVSpeechUtteranceMaximumSpeechRate,AVSpeechUtteranceDefaultSpeechRate*1.2)) }
     func goTone() {
         stop()
         try? AVAudioSession.sharedInstance().setCategory(.playback,mode:.spokenAudio,options:[.duckOthers])
@@ -45,7 +46,7 @@ final class LapAnnouncer: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDe
     private var pendingCount = 0
     private let synthesizer = AVSpeechSynthesizer()
     override init() { super.init(); synthesizer.delegate = self }
-    func say(_ text: String) {
+    func say(_ text: String,rate:Float = AVSpeechUtteranceDefaultSpeechRate) {
         guard !text.isEmpty else { return }
         // Keep a small speech backlog; never interrupt a lap result with a detection cue.
         if pendingCount >= 3 { return }
@@ -55,7 +56,7 @@ final class LapAnnouncer: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDe
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = AVSpeechSynthesisVoice(language: "en-US")
         utterance.volume = volume
-        utterance.rate = AVSpeechUtteranceDefaultSpeechRate
+        utterance.rate = rate
         synthesizer.speak(utterance)
     }
     func stop() { speechPausedForAlert = false; startPlayer?.stop(); buzzer?.stop(); pendingCount = 0; synthesizer.stopSpeaking(at: .immediate); try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }

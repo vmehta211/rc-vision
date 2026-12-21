@@ -25,6 +25,7 @@ public struct LapResults: Codable {
         for (index,lap) in recentLaps.enumerated() {
             guard lap.number == completedLaps-recentLaps.count+index+1,
                   lap.seconds.isFinite, lap.seconds > 0, lap.seconds <= 86_400,
+                  lap.boundaryCrossings == nil || (0...1_000_000).contains(lap.boundaryCrossings!),
                   lap.crossingTimestamp.isFinite, lap.crossingTimestamp >= 0,
                   bestLapSeconds <= lap.seconds,
                   index == 0 || lap.crossingTimestamp > recentLaps[index-1].crossingTimestamp else { return false }
