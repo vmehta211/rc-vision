@@ -48,12 +48,22 @@ public struct MotionCandidate {
 public final class MotionCarDetector {
     private var previous: DetectionImage?
     private var previousTime: Double?
+    private var region: DetectionRegion?
+    private var regionMask: [UInt8]?
+    private var regionSize: (Int,Int)?
+    public func setRegion(_ region:DetectionRegion?) {
+        guard self.region != region else { return }
+        self.region = region; regionMask = nil; regionSize = nil; reset()
+    }
     public private(set) var cameraMoving = false
     public init() {}
     public func reset() { previous = nil; previousTime = nil; cameraMoving = false }
     public func detect(_ image: DetectionImage, timestamp: Double) -> [MotionCandidate] {
         let w = image.width, h = image.height
         guard w >= 16, h >= 16, image.pixels.count == w*h, timestamp.isFinite else { return [] }
+        if regionSize == nil || regionSize! != (w,h) { regionMask = region?.mask(width:w,height:h); regionSize = (w,h) }
+        let allowed = regionMask
+        func usable(_ x:Int,_ y:Int) -> Bool { allowed == nil || allowed![y*w+x] != 0 }
         if let previousTime, timestamp <= previousTime { return [] }
         defer { previous = image; previousTime = timestamp }
         guard let old = previous, old.width == w, old.height == h,
@@ -61,43 +71,47 @@ public final class MotionCarDetector {
         // Estimate small handheld/tripod vibration and global exposure change on sparse background samples.
         var samples: [(Int, Int)] = []
         for tileY in stride(from: 4, to: h-4, by: 8) { for tileX in stride(from: 4, to: w-4, by: 8) {
-            var strongest = 0, sx = tileX, sy = tileY
+            var strongest = -1, sx = tileX, sy = tileY
             for y in tileY..<min(tileY+8,h-4) { for x in tileX..<min(tileX+8,w-4) {
+                guard usable(x,y), usable(x-1,y), usable(x,y-1) else { continue }
                 let i = y*w+x
                 let gradient = abs(Int(image.pixels[i])-Int(image.pixels[i-1])) + abs(Int(image.pixels[i])-Int(image.pixels[i-w]))
                 if gradient > strongest { strongest = gradient; sx = x; sy = y }
             } }
-            samples.append((sx,sy))
+            if strongest >= 0 { samples.append((sx,sy)) }
             if strongest > 10 { samples.append((sx-1,sy)); samples.append((sx,sy-1)) }
         } }
         var best = Double.infinity, shiftX = 0, shiftY = 0, bias = 0
         for dy in -3...3 { for dx in -3...3 {
             var brightness = 0, count = 0
             for y in stride(from: 8, to: h-8, by: 16) { for x in stride(from: 8, to: w-8, by: 16) {
+                guard usable(x,y), usable(x+dx,y+dy) else { continue }
                 brightness += max(-25, min(25, Int(image.pixels[y*w+x]) - Int(old.pixels[(y+dy)*w+x+dx]))); count += 1
             } }
             let offset = count > 0 ? brightness / count : 0
-            var cost = 0
+            var cost = 0, used = 0
             for (x,y) in samples {
+                guard usable(x+dx,y+dy) else { continue }; used += 1
                 cost += min(30, abs(Int(image.pixels[y*w+x]) - Int(old.pixels[(y+dy)*w+x+dx]) - offset))
             }
-            let score = Double(cost) + Double(abs(dx)+abs(dy)) * 0.1
+            let score = (used > 0 ? Double(cost)*Double(samples.count)/Double(used) : Double.infinity) + Double(abs(dx)+abs(dy)) * 0.1
             if score < best { best = score; shiftX = dx; shiftY = dy; bias = offset }
         } }
-        var mask = [UInt8](repeating: 0, count: w*h), trail = [UInt8](repeating: 0, count: w*h), changes = 0
+        var mask = [UInt8](repeating: 0, count: w*h), trail = [UInt8](repeating: 0, count: w*h), changes = 0, analyzed = 0
         for y in 4..<h-4 { for x in 4..<w-4 {
+            guard usable(x,y), usable(x+shiftX,y+shiftY) else { continue }; analyzed += 1
             let index = y*w+x, current = Int(image.pixels[index])
             let difference = Int(old.pixels[(y+shiftY)*w+x+shiftX]) + bias - current
             if abs(difference) > 22 { changes += 1 }
             if difference > 16 && current < 150 { mask[index] = 1 }
             if difference < -20 && Int(old.pixels[(y+shiftY)*w+x+shiftX]) < 150 { trail[index] = 1 }
         } }
-        cameraMoving = Double(changes) / Double(w*h) > 0.08
+        cameraMoving = Double(changes) / Double(max(1,allowed == nil ? w*h : analyzed)) > 0.08
         guard !cameraMoving else { return [] }
         // Join adjacent moving edges without expanding retained history or keeping full-resolution buffers.
         var joined = mask
         for y in 4..<h-4 { for x in 4..<w-4 where mask[y*w+x] != 0 {
-            for dy in -1...1 { for dx in -1...1 { joined[(y+dy)*w+x+dx] = 1 } }
+            for dy in -1...1 { for dx in -1...1 { if usable(x+dx,y+dy) { joined[(y+dy)*w+x+dx] = 1 } } }
         } }
         var candidates: [MotionCandidate] = [], stack: [Int] = []
         for start in 0..<joined.count where joined[start] != 0 {
@@ -142,7 +156,7 @@ public final class MotionCarDetector {
             let x = max(0,bodyMinX-padding), y = max(0,bodyMinY-padding)
             let right = min(w,bodyMaxX+padding+1), bottom = min(h,bodyMaxY+padding+1)
             let box = TrackBox(x: Double(x)/Double(w), y: Double(y)/Double(h), width: Double(right-x)/Double(w), height: Double(bottom-y)/Double(h))
-            guard box.isValid else { continue }
+            guard box.isValid, region?.permitsAcquisition(box) != false else { continue }
             let score = Double(contrast) / Double(movingPixels) * (1 + Double(movingPixels)/Double(area)) / sqrt(Double(area))
             candidates.append(MotionCandidate(box: box, score: score, darkness: Double(darkness)/Double(movingPixels)))
         }

@@ -89,6 +89,10 @@ public struct TrackBoundaryMonitor {
     public mutating func clearExclusions() { exclusions.removeAll(); breakContinuity() }
     public mutating func clearGeometry() { outer = nil; exclusions.removeAll(); reset() }
     public mutating func reset() { total = 0; recent.removeAll(); activeExcursion = false; breakContinuity() }
+    public mutating func restoreResults(_ results:LapResults) {
+        guard results.isValid, let total = results.totalBoundaryIncidents, let recent = results.recentBoundaryIncidents else { return }
+        reset(); self.total = total; self.recent = recent
+    }
     public mutating func breakContinuity() { candidate = nil; previousTime = nil; outside = nil }
     public mutating func observe(_ point: TrackPoint?, timestamp: Double, phase: String, lapNumber: Int?) -> BoundaryIncident? {
         guard let outer, let point, point.isValid, timestamp.isFinite else { breakContinuity(); return nil }

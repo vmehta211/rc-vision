@@ -45,7 +45,7 @@ Repeat shorter exploratory runs with 4K capture and 60 FPS where offered. Record
 ## Automatic acquisition / recovery
 
 - Mount the camera, set the start/finish tape line, and move the car near it. Verify a green box appears without drawing a car box, before the first timed crossing.
-- Stop the car and resume; the green box should disappear after about 0.75 seconds stationary and return only after movement. Briefly obscure the car, then drive away from the occluder: the box should hide and automatically return without manual selection.
+- Stop the car and resume; the known-car box should survive a short stop (up to 10 seconds while the visual match remains valid), then release after the bounded grace period and return on movement. Briefly obscure the car, then drive away from the occluder: the box should hide and automatically return without manual selection.
 - Verify automatic recovery around the full track, not only near the initial gate. Confirm elapsed lap time continues, but no crossing is invented across an unseen interval.
 - Stop tracking, then use Auto detect or set a new line; acquisition should rearm. Background/foreground the app and verify automatic search resumes.
 - Check parked vehicles, reflections and small camera vibration do not steal the initial target. Keep people and other moving objects out of the driving area; multiple moving cars are not supported identity tracking.
@@ -84,3 +84,6 @@ Repeat shorter exploratory runs with 4K capture and 60 FPS where offered. Record
 - Before activation, use Edit detected start/finish, drag either endpoint or its center, and Apply selection. This must change only the proposal. Discard preserves the active race; Use detected track applies the final gate/course together. Verify both browser and native editing.
 - Hide/break the cross-strip, show only borders, or add a competing strip. There should be no automatic unique gate when evidence is insufficient/ambiguous. Manual selection remains available, and boundary-only application should retain an existing manual gate.
 - Compare frame-level capture timestamps with the detected gate overlay. Auto placement can differ from an earlier manually placed gate, so recorded durations need not match to the hundredth. Review the line before use; no physical timing accuracy claim follows from displayed precision.
+
+- Save the full outer boundary and infield, then move feet outside the course and move an object inside the infield: neither should acquire a car or activate idle recording. Verify allowed-lane motion still acquires, and a known car crossing the boundary still buzzes. Check the shaded web mask against the physical lane.
+- Compare the new Test alert at a safe speaker volume, lower the spoken-cue slider while retaining full alert level, and confirm a lap announcement pauses/resumes around the three alert bursts. Physical loudness remains a user/device check.

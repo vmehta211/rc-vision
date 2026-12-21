@@ -72,6 +72,10 @@ public struct LapTimer {
         completedLaps = 0; startTimestamp = nil; recentLaps.removeAll(); bestLapSeconds = nil
         anchor = nil; lastObservationTime = nil; previousSample = nil; pendingCrossing = nil; forwardDirection = nil; lastCrossingTime = nil
     }
+    public mutating func restoreResults(_ results:LapResults) {
+        guard results.isValid else { return }
+        reset(); completedLaps = results.completedLaps; recentLaps = results.recentLaps; bestLapSeconds = results.bestLapSeconds
+    }
     public mutating func suspend() {
         clearStartSequence(); startTimestamp = nil; practiceStarted = false; practiceComplete = false; forwardDirection = nil; lastCrossingTime = nil
         breakContinuity()

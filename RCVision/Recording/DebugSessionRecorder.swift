@@ -15,6 +15,17 @@ public final class DebugSessionRecorder {
     private var captureAvailable = true
     private var raceActive = false
     private var interactionUntil = -Double.infinity
+    private var detectionRegion: DetectionRegion?
+    private var detectionMask: [UInt8]?
+    private var detectionSize: (Int,Int)?
+    public func setDetectionRegion(_ region:DetectionRegion?) {
+        queue.async {
+            guard self.detectionRegion != region else { return }
+            self.detectionRegion = region; self.detectionMask = nil; self.detectionSize = nil
+            self.motion.reset(); self.motionActive = false
+            self.lock.lock(); self.resetMotion = true; self.lock.unlock()
+        }
+    }
     private var motion = RecordingActivityMonitor()
     private var lastMotionSample = -Double.infinity
     private var motionActive = false
@@ -186,7 +197,10 @@ public final class DebugSessionRecorder {
             lock.lock(); let armed = automaticArmed && !automaticFaulted, available = captureAvailable, reset = resetMotion; resetMotion = false; let sample = host-lastMotionSample >= 0.2; if sample { lastMotionSample = host }; lock.unlock()
             if reset { motion.reset(); motionActive = false }
             if armed {
-                if sample, let image = DetectionImage(pixelBuffer:buffer,maxEdge:160) { motionActive = motion.observe(image,timestamp:host) }
+                if sample, let image = DetectionImage(pixelBuffer:buffer,maxEdge:160) {
+                    if detectionSize == nil || detectionSize! != (image.width,image.height) { detectionMask = detectionRegion?.mask(width:image.width,height:image.height); detectionSize = (image.width,image.height) }
+                    motionActive = motion.observe(image,timestamp:host,mask:detectionMask)
+                }
                 lock.lock()
                 shouldRecord = automaticArmed && !automaticFaulted && captureAvailable && (raceActive || host<interactionUntil || motionActive)
                 let wasRecording = enabled; enabled = shouldRecord

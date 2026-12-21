@@ -25,6 +25,9 @@ public final class CarTracker {
     private var state = "searching"
     private var automatic = true
     private let detector = MotionCarDetector()
+    private var region: DetectionRegion?
+    public let stationaryGraceSeconds: Double
+    public func setDetectionRegion(_ region:DetectionRegion?) { self.region = region; detector.setRegion(region) }
     private var lastDetectionTime = -Double.infinity
     private var pendingCandidate: MotionCandidate?
     private var confirmations = 0
@@ -39,7 +42,7 @@ public final class CarTracker {
     private var wasStationaryHold = false
     public func finishPractice() { calibrated = true }
     private var acquisitionLine: FinishLine?
-    public init() {}
+    public init(stationaryGraceSeconds:Double = 10) { self.stationaryGraceSeconds = max(1,min(30,stationaryGraceSeconds)) }
     public func startAutomatic() {
         clearTrack(); automatic = true; state = "searching"; seed = nil
         detector.reset(); lastDetectionTime = -.infinity; appearance = nil; lastBox = nil; lastSeenTime = nil
@@ -88,6 +91,7 @@ public final class CarTracker {
             let eligible = candidates.filter { candidate in
                 // The configured gate identifies the driving area for the first acquisition,
                 // excluding unrelated motion elsewhere in the room. Reacquisition uses the last car position.
+                if region?.permitsAcquisition(candidate.box) == false { return false }
                 if let seed, hypot(candidate.box.center.x-seed.center.x,candidate.box.center.y-seed.center.y) > max(0.06,max(seed.width,seed.height)) { return false }
                 if seed == nil, lastSeenTime == nil, let line = acquisitionLine {
                     let point = candidate.box.center
@@ -132,6 +136,11 @@ public final class CarTracker {
                   tracked.confidence >= 0.55 else { loseTrack(); return result() }
             let box = TrackBox(visionRect: tracked.boundingBox)
             guard box.isValid else { loseTrack(); return result() }
+            if !justAcquired, let lastBox, let lastSeenTime {
+                let distance = hypot(box.center.x-lastBox.center.x,box.center.y-lastBox.center.y)
+                let areaRatio = box.width*box.height/(lastBox.width*lastBox.height)
+                guard distance <= 0.02+2*max(0,timestamp-lastSeenTime), (0.25...4).contains(areaRatio) else { loseTrack(); return result() }
+            }
             // Vision confidence alone can remain high on a parked truck. Require ongoing
             // independent motion support and measurable travel before keeping a track.
             if wasStationaryHold && !stationaryHold { motionAnchor = (box.center,timestamp); lastMotionEvidence = timestamp }
@@ -143,15 +152,15 @@ public final class CarTracker {
             if let anchor = motionAnchor {
                 if hypot(box.center.x-anchor.point.x, box.center.y-anchor.point.y) >= max(0.005, min(box.width,box.height)*0.20) {
                     motionAnchor = (box.center,timestamp)
-                } else if !stationaryHold && timestamp-anchor.time > 0.75 { loseTrack(); return result() }
+                } else if !stationaryHold && timestamp-anchor.time > stationaryGraceSeconds { loseTrack(); return result() }
             } else { motionAnchor = (box.center,timestamp) }
-            guard stationaryHold || timestamp-lastMotionEvidence <= 0.75 else { loseTrack(); return result() }
+            guard stationaryHold || timestamp-lastMotionEvidence <= stationaryGraceSeconds else { loseTrack(); return result() }
             if !calibrated && !stationaryHold {
                 let area = box.width*box.height
                 learnedArea = learnedArea.map { $0*0.98 + area*0.02 } ?? area
                 if route.count < 576 && !route.contains(where: { hypot($0.x-box.center.x,$0.y-box.center.y)<0.015 }) { route.append(box.center) }
             }
-            self.observation = tracked; state = "tracking"; lastBox = box; lastSeenTime = timestamp
+            self.observation = tracked; state = !stationaryHold && timestamp-lastMotionEvidence > 0.75 ? "holding" : "tracking"; lastBox = box; lastSeenTime = timestamp
             return result(box, Double(tracked.confidence), acquired: justAcquired)
         } catch { loseTrack(); return result() }
     }

@@ -112,6 +112,15 @@ Date: 2026-12-20 (America/Los_Angeles).
 - Install opens an accessible, scrollable in-app Safari Home Screen guide with the current viewer address. Local manifest, standalone metadata and the existing app icon support the shortcut; no offline camera access is claimed. The guide was checked at phone width against Apple’s current instructions.
 - Six HTTP tests pass, including the local manifest and PNG signature. JavaScript syntax and optimized iOS compilation are checked for version **0.8.0 (9)**. No capture, detection or lap-crossing algorithm changes are included.
 
+## Track-masked detection, stationary grace and louder bounds alert
+
+- Acquisition and reacquisition now use a cached scanline mask from the saved outer boundary minus the infield. Masked pixels are excluded from motion compensation, scene-change statistics, candidate ranking and idle recording triggers. Existing identities can still leave the mask, preserving bounds monitoring. The browser shades excluded areas and retains editable geometry.
+- New checks cover concave masks/infield holes, large moving feet outside the course while a car moves inside it, rejecting outside manual seeds, inside-lane acquisition, short-stop retention and eventual release, preserving a known car’s bounds alert outside the acquisition region, and rejecting idle recording triggers from excluded movement. Acquisition still requires motion. An established, visually valid target now has a bounded 10-second stationary grace; size/displacement checks reject abrupt Vision jumps.
+- The stronger three-burst 950/1400 Hz alert has its own level and pauses/resumes speech. PCM checks verify near-full-scale headroom without clipping and RMS above 18,000 sample units. This is an electrical signal check; perceived speaker loudness needs an on-device listening check.
+- The source clip still reports practice at **1.8667 s**, no completed timed laps (no stop/countdown in this clip), and zero bounds incidents. Tracked observations increased from **717/788 (91%)** to **741/788 (94%)** for this clip. This is not a general tracking-accuracy or sustained-performance claim.
+- Stopped-session result restoration is bounded, validated, revision checked and rejects overwriting nonempty or running races, allowing an app update to retain completed results. No private recordings or user result files are committed.
+- All **58 tests pass**. Version **0.9.0 (10)** is built with optimized iOS settings and strict signature checks. Browser fixture checks confirm the shaded region and separate speech/alert levels. Device installation retains the saved course, settings and stopped-session results; physical feet/stop behavior and perceived loudness remain on-track checks.
+
 ## Known limitations
 
 - M1/M2 prototype: no authentication/TLS, full-resolution snapshot, full-resolution production recording, full calibration, automatic multi-car tracking or drift scoring. No WebRTC/HLS.

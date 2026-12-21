@@ -1,29 +1,33 @@
 import AVFoundation
+import RCVisionCore
 
 @MainActor
 final class LapAnnouncer: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
     var volume: Float = 1
+    var alertVolume: Float = 1
+    private var speechPausedForAlert = false
     private var buzzer: AVAudioPlayer?
     private var startPlayer: AVAudioPlayer?
-    func sayPriority(_ text:String) { stop(); say(text) }
+    func sayPriority(_ text:String) { pendingCount = 0; speechPausedForAlert = false; synthesizer.stopSpeaking(at:.immediate); say(text) }
     func goTone() {
         stop()
         try? AVAudioSession.sharedInstance().setCategory(.playback,mode:.spokenAudio,options:[.duckOthers])
         try? AVAudioSession.sharedInstance().setActive(true)
-        startPlayer = try? AVAudioPlayer(data:Self.buzzerWAV(start:true))
+        startPlayer = try? AVAudioPlayer(data:Self.startToneWAV())
         startPlayer?.delegate = self; startPlayer?.volume = volume; startPlayer?.play()
     }
     func buzz() {
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode:.spokenAudio, options:[.duckOthers])
+        if synthesizer.isSpeaking && !synthesizer.isPaused { speechPausedForAlert = synthesizer.pauseSpeaking(at:.immediate) }
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode:.default, options:[.duckOthers])
         try? AVAudioSession.sharedInstance().setActive(true)
         if buzzer == nil {
-            buzzer = try? AVAudioPlayer(data:Self.buzzerWAV())
+            buzzer = try? AVAudioPlayer(data:RaceAlertSound.buzzerWAV())
             buzzer?.delegate = self; buzzer?.prepareToPlay()
         }
-        buzzer?.currentTime = 0; buzzer?.volume = volume; buzzer?.play()
+        buzzer?.currentTime = 0; buzzer?.volume = alertVolume; buzzer?.play()
     }
-    private static func buzzerWAV(start:Bool = false) -> Data {
-        let rate = 32_000, count = start ? 9_600 : 17_600
+    private static func startToneWAV() -> Data {
+        let rate = 32_000, count = 9_600
         var data = Data()
         func text(_ value: String) { data.append(contentsOf:value.utf8) }
         func little<T: FixedWidthInteger>(_ value: T) { var v = value.littleEndian; withUnsafeBytes(of:&v) { data.append(contentsOf:$0) } }
@@ -32,10 +36,8 @@ final class LapAnnouncer: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDe
         text("data"); little(UInt32(count*2))
         for i in 0..<count {
             let t = Double(i)/Double(rate)
-            let local = t < 0.23 ? t : t-0.31
-            let audible = t < 0.23 || t >= 0.31
-            let envelope = start ? min(1,max(0,min(t/0.008,(0.30-t)/0.008))) : audible ? min(1,max(0,min(local/0.008,(0.24-local)/0.008))) : 0
-            let tone = start ? sin(2*Double.pi*880*t) : sin(2*Double.pi*220*t)+0.35*sin(2*Double.pi*660*t)
+            let envelope = min(1,max(0,min(t/0.008,(0.30-t)/0.008)))
+            let tone = sin(2*Double.pi*880*t)
             little(Int16(max(-30000,min(30000,tone*16_000*envelope))))
         }
         return data
@@ -48,7 +50,7 @@ final class LapAnnouncer: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDe
         // Keep a small speech backlog; never interrupt a lap result with a detection cue.
         if pendingCount >= 3 { return }
         pendingCount += 1
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: buzzer?.isPlaying == true ? .default : .spokenAudio, options: [.duckOthers])
         try? AVAudioSession.sharedInstance().setActive(true)
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = AVSpeechSynthesisVoice(language: "en-US")
@@ -56,11 +58,19 @@ final class LapAnnouncer: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDe
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate
         synthesizer.speak(utterance)
     }
-    func stop() { startPlayer?.stop(); buzzer?.stop(); pendingCount = 0; synthesizer.stopSpeaking(at: .immediate); try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
+    func stop() { speechPausedForAlert = false; startPlayer?.stop(); buzzer?.stop(); pendingCount = 0; synthesizer.stopSpeaking(at: .immediate); try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
         Task { @MainActor [weak self] in
-            guard let self, !self.synthesizer.isSpeaking else { return }
+            guard let self else { return }
+            if player === self.buzzer, self.buzzer?.isPlaying != true, self.speechPausedForAlert { self.speechPausedForAlert = false; self.synthesizer.continueSpeaking() }
+            guard !self.synthesizer.isSpeaking, self.buzzer?.isPlaying != true, self.startPlayer?.isPlaying != true else { return }
             try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation)
+        }
+    }
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didStart utterance:AVSpeechUtterance) {
+        Task { @MainActor [weak self] in
+            guard let self, self.buzzer?.isPlaying == true, !self.synthesizer.isPaused else { return }
+            self.speechPausedForAlert = self.synthesizer.pauseSpeaking(at:.immediate) || self.speechPausedForAlert
         }
     }
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {

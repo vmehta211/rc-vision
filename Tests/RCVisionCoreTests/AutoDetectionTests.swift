@@ -105,9 +105,11 @@ final class AutoDetectionTests: XCTestCase {
         final = tracker.process(try videoFrame(carX:48),timestamp:80.0/30)
         XCTAssertNotNil(final?.box,"Go provides a launch grace interval")
         for i in 81..<115 { final = tracker.process(try videoFrame(carX:48),timestamp:Double(i)/30) }
-        XCTAssertNil(final?.box,"Normal moving-only watchdog resumes after Go")
+        XCTAssertNotNil(final?.box,"The launch grace must not immediately release a stopped car")
+        for i in 40...140 { final = tracker.process(try videoFrame(carX:48),timestamp:Double(i)/10) }
+        XCTAssertNil(final?.box,"Bounded stationary grace eventually releases the target")
     }
-    func testManualSelectionStillRequiresMovementAndDropsStationaryTrack() throws {
+    func testManualSelectionRequiresMovementAndHoldsAStoppedCarForTenSeconds() throws {
         let tracker = CarTracker()
         tracker.select(TrackBox(x:0.10,y:0.50,width:0.15,height:0.18))
         for i in 0..<20 { XCTAssertNil(tracker.process(try videoFrame(carX:20),timestamp:Double(i)/30).box,"A selected parked car is not a moving car") }
@@ -119,8 +121,33 @@ final class AutoDetectionTests: XCTestCase {
         XCTAssertTrue(acquired,"Moving vehicle should be acquired without another box")
         var final: CarObservation?
         for i in 35..<75 { final = tracker.process(try videoFrame(carX:48),timestamp:Double(i)/30) }
-        XCTAssertNil(final?.box,"Vision must not keep a high-confidence parked track")
+        XCTAssertNotNil(final?.box,"A known moving car should survive a short stop")
+        for i in 25...135 { final = tracker.process(try videoFrame(carX:48),timestamp:Double(i)/10) }
+        XCTAssertNil(final?.box,"Vision must not keep a stationary target indefinitely")
         XCTAssertEqual(final?.state,"reacquiring")
+    }
+    func testMotionOutsideSavedTrackCannotAcquireEvenWithManualSeed() throws {
+        let region = try XCTUnwrap(DetectionRegion(outer:TrackPolygon(points:[TrackPoint(x:0.6,y:0.45),TrackPoint(x:0.98,y:0.45),TrackPoint(x:0.98,y:0.8),TrackPoint(x:0.6,y:0.8)])))
+        let tracker = CarTracker(); tracker.setDetectionRegion(region)
+        tracker.select(TrackBox(x:0.1,y:0.5,width:0.2,height:0.2))
+        for i in 0..<25 { XCTAssertNil(tracker.process(try videoFrame(carX:20+i),timestamp:Double(i)/20).box) }
+        tracker.setStartLine(FinishLine(a:TrackPoint(x:0.6,y:0.6),b:TrackPoint(x:0.95,y:0.6)))
+        var acquired = false
+        for i in 0..<15 { let observation = tracker.process(try videoFrame(carX:100+i*2),timestamp:2+Double(i)/20); acquired = acquired || observation.acquired }
+        XCTAssertTrue(acquired,"Car motion inside the allowed lane must remain eligible")
+    }
+    func testKnownCarCanLeaveDetectionMaskAndTriggerBoundsAlert() throws {
+        let outer = TrackPolygon(points:[TrackPoint(x:0.08,y:0.4),TrackPoint(x:0.4,y:0.4),TrackPoint(x:0.4,y:0.8),TrackPoint(x:0.08,y:0.8)])
+        let tracker = CarTracker(); tracker.setDetectionRegion(DetectionRegion(outer:outer)); tracker.select(TrackBox(x:0.1,y:0.5,width:0.15,height:0.18))
+        var monitor = TrackBoundaryMonitor(); monitor.setOuter(outer)
+        var wasOutside = false
+        for i in 0..<45 {
+            let observation = tracker.process(try videoFrame(carX:20+i*2),timestamp:Double(i)/30)
+            wasOutside = wasOutside || observation.box.map { !outer.contains($0.center) } == true
+            _ = monitor.observe(observation.box?.center,timestamp:Double(i)/30,phase:"practice",lapNumber:nil)
+        }
+        XCTAssertTrue(wasOutside,"An established identity must not be clipped at the boundary")
+        XCTAssertEqual(monitor.snapshot.totalIncidents,1,"Masking must not suppress out-of-bounds alerts")
     }
     func testGapsAndInvalidImagesNeverProduceStaleDetection() {
         let detector = MotionCarDetector()

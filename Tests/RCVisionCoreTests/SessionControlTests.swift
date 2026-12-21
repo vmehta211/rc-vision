@@ -32,6 +32,18 @@ final class SessionControlTests: XCTestCase {
         engine.invalidateGeometry(); XCTAssertNotEqual(engine.snapshot.courseRevision,revision)
         XCTAssertNil(engine.snapshot.lap.line)
     }
+    func testCompletedResultsCanBeRestoredWithoutStartingOrOverwritingARace() throws {
+        let engine = RaceEngine(); engine.apply(TrackingCommand(action:"line",line:line))
+        let results = try JSONDecoder().decode(LapResults.self,from:Data("{\"completedLaps\":1,\"recentLaps\":[{\"number\":1,\"seconds\":10,\"crossingTimestamp\":20}],\"bestLapSeconds\":10,\"totalBoundaryIncidents\":1,\"recentBoundaryIncidents\":[{\"number\":1,\"timestamp\":19,\"point\":{\"x\":0.1,\"y\":0.1},\"phase\":\"practice\",\"reason\":\"observedOutside\"}]}".utf8))
+        XCTAssertTrue(results.isValid)
+        XCTAssertFalse(engine.apply(TrackingCommand(action:"restoreResults",revision:UUID().uuidString,results:results)))
+        XCTAssertTrue(engine.apply(TrackingCommand(action:"restoreResults",revision:engine.snapshot.courseRevision,results:results)))
+        XCTAssertEqual(engine.snapshot.lap.completedLaps,1); XCTAssertEqual(engine.snapshot.lap.lastLapSeconds,10); XCTAssertEqual(engine.snapshot.boundary.totalIncidents,1)
+        XCTAssertFalse(engine.snapshot.session.active); XCTAssertFalse(engine.snapshot.lap.running)
+        XCTAssertFalse(engine.apply(TrackingCommand(action:"restoreResults",revision:engine.snapshot.courseRevision,results:results)))
+        engine.apply(TrackingCommand(action:"start"))
+        XCTAssertFalse(engine.apply(TrackingCommand(action:"restoreResults",revision:engine.snapshot.courseRevision,results:results)))
+    }
     func testCueGateNeverAnnouncesSetupAndDebouncesActiveTracking() {
         var cues = TrackingCueGate()
         for i in 0..<100 { XCTAssertNil(cues.observe(active:false,tracked:i%2 == 0,timestamp:Double(i)/30)) }
@@ -49,6 +61,8 @@ final class SessionControlTests: XCTestCase {
         XCTAssertTrue(try decode("{\"action\":\"stream\",\"longEdge\":1280,\"fps\":15,\"jpegQuality\":0.7}").isValid)
         XCTAssertFalse(try decode("{\"action\":\"stream\",\"longEdge\":8000,\"fps\":120,\"jpegQuality\":0.7}").isValid)
         XCTAssertFalse(try decode("{\"action\":\"deleteRecording\",\"name\":\"../private.mov\"}").isValid)
+        XCTAssertTrue(try decode("{\"action\":\"audio\",\"volume\":0.2,\"alertVolume\":1}").isValid)
+        XCTAssertFalse(try decode("{\"action\":\"audio\",\"volume\":0.2,\"alertVolume\":1.1}").isValid)
         XCTAssertFalse(try decode("{\"action\":\"capture\"}").isValid)
         XCTAssertTrue(try decode("{\"action\":\"capture\",\"enabled\":false}").isValid)
     }

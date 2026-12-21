@@ -46,13 +46,15 @@ public struct TrackingCommand: Codable {
     public let line: FinishLine?
     public let course: CourseConfiguration?
     public let revision: String?
+    public let results: LapResults?
     public let polygon: TrackPolygon?
     public let enabled: Bool?
-    public init(action: String, box: TrackBox? = nil, line: FinishLine? = nil, enabled: Bool? = nil, polygon: TrackPolygon? = nil, course: CourseConfiguration? = nil, revision: String? = nil) {
-        self.action = action; self.box = box; self.line = line; self.enabled = enabled; self.polygon = polygon; self.course = course; self.revision = revision
+    public init(action: String, box: TrackBox? = nil, line: FinishLine? = nil, enabled: Bool? = nil, polygon: TrackPolygon? = nil, course: CourseConfiguration? = nil, revision: String? = nil, results: LapResults? = nil) {
+        self.action = action; self.box = box; self.line = line; self.enabled = enabled; self.polygon = polygon; self.course = course; self.revision = revision; self.results = results
     }
     public var isValid: Bool {
         switch action {
+        case "restoreResults": return results?.isValid == true && revision.flatMap(UUID.init(uuidString:)) != nil
         case "course": return course?.isValid == true && revision.flatMap(UUID.init(uuidString:)) != nil
         case "start", "clearLine", "clearOuter": return true
         case "select": return box?.isValid == true

@@ -12,7 +12,7 @@ let queue = DispatchQueue(label: "rcvision.fixture")
 let engine = RaceEngine()
 let started = ProcessInfo.processInfo.systemUptime
 let port: UInt16 = 8081
-var device: [String:Any] = ["cameraID":"fixture","capture":["width":1920,"height":1080,"fps":30],"stream":["longEdge":1280,"fps":30,"jpegQuality":0.7],"captureEnabled":true,"streamingEnabled":true,"recordingEnabled":true,"recordingActive":true,"remoteSettingsWritable":true,"exposureBias":0.0,"exposureLocked":false,"focusLocked":false,"whiteBalanceLocked":false,"stabilization":false,"orientation":"automatic","audioVolume":1.0,"dimScreen":false]
+var device: [String:Any] = ["cameraID":"fixture","capture":["width":1920,"height":1080,"fps":30],"stream":["longEdge":1280,"fps":30,"jpegQuality":0.7],"captureEnabled":true,"streamingEnabled":true,"recordingEnabled":true,"recordingActive":true,"remoteSettingsWritable":true,"exposureBias":0.0,"exposureLocked":false,"focusLocked":false,"whiteBalanceLocked":false,"stabilization":false,"orientation":"automatic","audioVolume":1.0,"alertVolume":1.0,"dimScreen":false]
 server.settingsProvider = { queue.sync { device } }
 server.capabilitiesProvider = { ["cameras":[["id":"fixture","name":"Synthetic camera","modes":[["width":1920,"height":1080,"fps":30],["width":1280,"height":720,"fps":15]]]],"exposureLockSupported":true,"focusLockSupported":false,"whiteBalanceSupported":true,"stabilizationSupported":false,"exposureBiasMin":-2,"exposureBiasMax":2] }
 server.recordingsProvider = { queue.sync { ["status":(device["recordingEnabled"] as? Bool == true) ? "Recording synthetic fixture (no files)" : "Fixture recording stopped","files":[]] } }
@@ -28,7 +28,7 @@ server.controlHandler = { command,reply in queue.async {
     case "stream": device["stream"] = ["longEdge":command.longEdge!,"fps":command.fps!,"jpegQuality":command.jpegQuality!]
     case "exposure": device["exposureBias"] = command.exposureBias!; device["exposureLocked"] = command.exposureLocked!; device["focusLocked"] = command.focusLocked!; device["whiteBalanceLocked"] = command.whiteBalanceLocked!; device["stabilization"] = command.stabilization!
     case "orientation": if engine.sessionActive { reply(false,"Stop the session first"); return }; device["orientation"] = command.orientation!; engine.invalidateGeometry()
-    case "audio": device["audioVolume"] = command.volume!
+    case "audio": device["audioVolume"] = command.volume!; if let volume = command.alertVolume { device["alertVolume"] = volume }
     case "dim": device["dimScreen"] = command.enabled!
     case "deleteRecording": reply(false,"Fixture has no saved files"); return
     default: break

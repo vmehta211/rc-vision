@@ -25,6 +25,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var orientationOverride: AVCaptureVideoOrientation?
     @Published private(set) var captureEnabled = true
     @Published private(set) var audioVolume = 1.0
+    @Published private(set) var alertVolume = 1.0
     @Published private(set) var streamingEnabled = true
     @Published private(set) var recordingStatus = "Stopped"
     @Published private(set) var recordingFiles: [URL] = []
@@ -201,7 +202,7 @@ final class AppModel: ObservableObject {
         status["recording"] = recorder.status
         status["lastFrameTimestamp"] = metrics["lastFrameTimestamp"]
         let capabilities: [String: Any] = ["cameras": cameraReport.cameras.map { ["id": $0.id, "name": $0.name, "modes": $0.modes.map(\.json)] as [String: Any] }, "focusLockSupported": cameraReport.focusSupported, "exposureLockSupported": cameraReport.exposureSupported, "whiteBalanceLockSupported": cameraReport.whiteBalanceSupported, "stabilizationSupported": cameraReport.stabilizationSupported, "exposureBiasMin":cameraReport.exposureBiasRange.lowerBound, "exposureBiasMax":cameraReport.exposureBiasRange.upperBound]
-        let settings: [String: Any] = ["cameraID": cameraReport.selectedID, "capture": cameraReport.mode.json, "stream": ["longEdge": appliedStream.width, "fps": appliedStream.fps, "jpegQuality": appliedStream.quality], "exposureBias": exposureBias, "exposureLocked": exposureLocked, "focusLocked": focusLocked, "whiteBalanceLocked": whiteBalanceLocked, "stabilization": stabilization, "remoteSettingsWritable": true, "captureEnabled":captureEnabled, "streamingEnabled":streamingEnabled, "recordingEnabled":recordingEnabled, "recordingActive":recorder.isRecording, "dimScreen":dimScreen, "audioVolume":audioVolume, "orientation":orientationName]
+        let settings: [String: Any] = ["cameraID": cameraReport.selectedID, "capture": cameraReport.mode.json, "stream": ["longEdge": appliedStream.width, "fps": appliedStream.fps, "jpegQuality": appliedStream.quality], "exposureBias": exposureBias, "exposureLocked": exposureLocked, "focusLocked": focusLocked, "whiteBalanceLocked": whiteBalanceLocked, "stabilization": stabilization, "remoteSettingsWritable": true, "captureEnabled":captureEnabled, "streamingEnabled":streamingEnabled, "recordingEnabled":recordingEnabled, "recordingActive":recorder.isRecording, "dimScreen":dimScreen, "audioVolume":audioVolume, "alertVolume":alertVolume, "orientation":orientationName]
         store.update(status: status, capabilities: capabilities, settings: settings)
     }
     private var orientationName: String {
@@ -252,7 +253,9 @@ final class AppModel: ObservableObject {
         case "deleteRecording":
             recorder.deleteSegment(named:command.name!) { success in reply(success,success ? "Video and log deleted" : "Saved recording not found or could not be deleted") }; return
         case "dim": dimScreen = command.enabled!
-        case "audio": audioVolume = command.volume!; announcer.volume = Float(audioVolume)
+        case "audio":
+            audioVolume = command.volume!; announcer.volume = Float(audioVolume)
+            if let level = command.alertVolume { alertVolume = level; announcer.alertVolume = Float(level) }
         case "orientation":
             guard !race.viewState().snapshot.session.active else { reject("Stop the session before rotating the camera view."); return }
             let value: AVCaptureVideoOrientation?

@@ -42,6 +42,7 @@ final class RaceTrackingConsumer: FrameConsumer {
             let wasActive = engine.snapshot.session.active
             let accepted = engine.apply(command)
             guard accepted else { completion?(false,engine.lastCommandError ?? "Command could not be applied"); return }
+            recorder?.setDetectionRegion(DetectionRegion(outer:engine.snapshot.boundary.outer,exclusions:engine.snapshot.boundary.exclusions))
             recorder?.noteUserActivity()
             recorder?.setRaceActive(engine.snapshot.session.active)
             if !engine.snapshot.session.active { metrics.set("trackingMS",0) }
@@ -67,7 +68,7 @@ final class RaceTrackingConsumer: FrameConsumer {
     }
     func invalidateGeometry() {
         queue.async { [self] in
-            engine.invalidateGeometry(); onSilence(); recorder?.setRaceActive(false); recorder?.log("geometryInvalidated"); cueGate.reset(); metrics.set("trackingMS",0)
+            engine.invalidateGeometry(); onSilence(); recorder?.setDetectionRegion(nil); recorder?.setRaceActive(false); recorder?.log("geometryInvalidated"); cueGate.reset(); metrics.set("trackingMS",0)
             lock.lock(); pending = nil; processedFrame = nil; lastOfferedTimestamp = -.infinity; display.snapshot = engine.snapshot; lock.unlock()
         }
     }
@@ -91,9 +92,11 @@ final class RaceTrackingConsumer: FrameConsumer {
             autoreleasepool {
                 let start = ProcessInfo.processInfo.systemUptime
                 let wasActive = engine.snapshot.session.active
+                let previousCourseRevision = engine.snapshot.courseRevision
                 let previousTapeStatus = engine.snapshot.tape.status
                 let result = engine.process(frame.pixelBuffer, timestamp: frame.presentationTime.seconds)
-                if wasActive && !result.snapshot.session.active { onSilence(); cueGate.reset(); recorder?.setRaceActive(false) }
+                if previousCourseRevision != result.snapshot.courseRevision { recorder?.setDetectionRegion(DetectionRegion(outer:result.snapshot.boundary.outer,exclusions:result.snapshot.boundary.exclusions)) }
+                if wasActive && !result.snapshot.session.active { onSilence(); cueGate.reset(); recorder?.setDetectionRegion(nil); recorder?.setRaceActive(false) }
                 let analyzing = result.snapshot.session.active
                 metrics.set("trackingMS", analyzing ? (ProcessInfo.processInfo.systemUptime - start) * 1000 : 0)
                 if analyzing { metrics.add("tracking") }
