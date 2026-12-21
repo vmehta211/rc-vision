@@ -89,6 +89,12 @@ public struct TrackBoundaryMonitor {
     public mutating func clearExclusions() { exclusions.removeAll(); breakContinuity() }
     public mutating func clearGeometry() { outer = nil; exclusions.removeAll(); reset() }
     public mutating func reset() { total = 0; recent.removeAll(); activeExcursion = false; breakContinuity() }
+    public mutating func assignNextLap(since timestamp:Double,number:Int) {
+        for i in recent.indices where recent[i].phase == "timed" && recent[i].timestamp >= timestamp {
+            let incident = recent[i]
+            recent[i] = BoundaryIncident(number:incident.number,timestamp:incident.timestamp,point:incident.point,phase:incident.phase,lapNumber:number,reason:incident.reason)
+        }
+    }
     public mutating func assignLap(_ incident:BoundaryIncident,number:Int) -> BoundaryIncident {
         let updated = BoundaryIncident(number:incident.number,timestamp:incident.timestamp,point:incident.point,phase:"timed",lapNumber:number,reason:incident.reason)
         if recent.last?.number == incident.number { recent[recent.count-1] = updated }

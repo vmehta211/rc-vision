@@ -37,6 +37,37 @@ if CommandLine.arguments.count == 4 && CommandLine.arguments[1] == "--detect-tap
     exit(0)
 }
 
+// Deterministic timer replay from measured car centers, preserving live acquisition/loss markers.
+if CommandLine.arguments.count == 4 && CommandLine.arguments[1] == "--observations" {
+    let source = URL(fileURLWithPath:CommandLine.arguments[2])
+    let bytes = try source.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0
+    guard bytes <= 128*1024*1024 else { fatalError("Observation log exceeds 128 MiB") }
+    var timer = LapTimer(), active = false
+    var events:[[String:Any]] = []
+    for row in try String(contentsOf:source).split(separator:"\n") {
+        guard let item = try JSONSerialization.jsonObject(with:Data(row.utf8)) as? [String:Any] else { continue }
+        let fields = item["fields"] as? [String:Any] ?? [:]
+        if item["type"] as? String == "command", let action = fields["action"] as? String {
+            switch action { case "start":timer.reset();active = true;case "stop":timer.suspend();active = false;case "reset":timer.reset();active = false;case "auto","select":timer.breakContinuity();default:break }
+        }
+        guard item["type"] as? String == "raceFrame", let time = item["capturePTS"] as? Double else { continue }
+        let snapshot = try JSONDecoder().decode(RaceSnapshot.self,from:JSONSerialization.data(withJSONObject:fields))
+        if timer.line != snapshot.lap.line { timer.reset(clearLine:true); if let line = snapshot.lap.line { timer.setLine(line) } }
+        guard active && snapshot.session.active else { continue }
+        if snapshot.car?.acquired == true { timer.interruptTracking(at:time) }
+        let event = timer.observe(snapshot.car?.box?.center,timestamp:time,box:snapshot.car?.box,stagingAllowed:snapshot.boundary.isOutside != true)
+        switch event {
+        case .completed(let lap)?:events.append(["event":"lapCompleted","lap":lap.number,"seconds":lap.seconds,"crossingCapturePTS":lap.crossingTimestamp,"confirmedAtCapturePTS":time])
+        case .started?:events.append(["event":"timedLapsStarted","crossingCapturePTS":timer.startTimestamp!,"confirmedAtCapturePTS":time])
+        default:break
+        }
+    }
+    let report:[String:Any] = ["source":"Recorded observations; no video re-tracking","events":events,"completedLaps":timer.completedLaps]
+    try JSONSerialization.data(withJSONObject:report,options:[.prettyPrinted,.sortedKeys]).write(to:URL(fileURLWithPath:CommandLine.arguments[3]))
+    print("Observation replay: \(timer.completedLaps) completed laps")
+    exit(0)
+}
+
 // Real footage is supplied at runtime, never committed. JSON contains boxes and PTS, no media.
 guard CommandLine.arguments.count == 4 || (CommandLine.arguments.count == 6 && ["--drop", "--occlude"].contains(CommandLine.arguments[4])) else {
     fputs("Usage: swift run TrackingReplay INPUT.mov CONFIG.json OUTPUT.json [--drop START:END | --occlude START:END]\n", stderr); exit(2)

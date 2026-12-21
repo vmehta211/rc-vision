@@ -164,6 +164,66 @@ final class LapTimerTests: XCTestCase {
         let old = try JSONDecoder().decode(LapRecord.self,from:Data("{\"number\":1,\"seconds\":10,\"crossingTimestamp\":20}".utf8))
         XCTAssertNil(old.boundaryCrossings)
     }
+    private func pendingTimedCrossing() -> LapTimer {
+        var timer = LapTimer(requiresPractice:false); timer.setLine(line)
+        observe(&timer,y:0.4,t:1); observe(&timer,y:0.6,t:1.1)
+        timer.breakContinuity(); observe(&timer,y:0.49,t:5)
+        observe(&timer,y:0.49996,t:5.03); observe(&timer,y:0.50256,t:5.06)
+        XCTAssertEqual(timer.completedLaps,0)
+        return timer
+    }
+    func testObservedCrossingSurvivesBriefLossAndKeepsOriginalCaptureTime() {
+        var timer = pendingTimedCrossing()
+        XCTAssertNil(timer.observe(nil,timestamp:5.09)); XCTAssertNil(timer.observe(nil,timestamp:5.12))
+        timer.interruptTracking(at:5.16) // RaceEngine marks the new acquisition before passing its center.
+        XCTAssertNil(observe(&timer,y:0.517,t:5.16),"One recovered point cannot confirm the crossing")
+        guard case .completed(let lap)? = observe(&timer,y:0.519,t:5.19) else { return XCTFail("Two nearby observations must confirm the observed intersection") }
+        let crossing = 5.03+0.00004/0.00260*0.03
+        XCTAssertEqual(lap.crossingTimestamp,crossing,accuracy:0.000001)
+        XCTAssertEqual(lap.seconds,crossing-1.05,accuracy:0.000001)
+        XCTAssertNil(observe(&timer,y:0.53,t:5.22)); XCTAssertEqual(timer.completedLaps,1)
+    }
+    func testBoundaryExitAfterObservedCrossingBelongsToNextLapDuringRecovery() {
+        var timer = pendingTimedCrossing();timer.setBoundaryMonitoring(true)
+        _ = timer.recordBoundaryCrossing(timestamp:5.01)
+        timer.observe(nil,timestamp:5.09)
+        _ = timer.recordBoundaryCrossing(timestamp:5.10)
+        timer.interruptTracking(at:5.16);observe(&timer,y:0.517,t:5.16)
+        guard case .completed(let lap)? = observe(&timer,y:0.519,t:5.19) else { return XCTFail("Recovered lap expected") }
+        XCTAssertEqual(lap.boundaryCrossings,1);XCTAssertEqual(timer.snapshot(at:5.19).currentLapBoundaryCrossings,1)
+    }
+    func testUnobservedCrossingDuringLossStillCannotCount() {
+        var timer = LapTimer(requiresPractice:false); timer.setLine(line)
+        observe(&timer,y:0.4,t:1); observe(&timer,y:0.6,t:1.1)
+        timer.breakContinuity(); observe(&timer,y:0.49,t:5)
+        timer.observe(nil,timestamp:5.03); timer.interruptTracking(at:5.10)
+        observe(&timer,y:0.52,t:5.10); observe(&timer,y:0.53,t:5.13)
+        XCTAssertEqual(timer.completedLaps,0)
+    }
+    func testCrossingRecoveryRejectsExpiredDistantWrongSideAndHardReset() {
+        for reason in ["expired","far","reverse","manual","stop","reset","endpoint"] {
+            var timer = pendingTimedCrossing(); timer.observe(nil,timestamp:5.09)
+            switch reason { case "manual":timer.breakContinuity(); case "stop":timer.suspend(); case "reset":timer.reset(); default:break }
+            let t = reason == "expired" ? 5.28 : 5.16
+            let x = reason == "far" ? 0.65 : reason == "endpoint" ? 0.9 : 0.5
+            let y = reason == "reverse" ? 0.48 : 0.52
+            observe(&timer,x:x,y:y,t:t); observe(&timer,x:x,y:y,t:t+0.03)
+            XCTAssertEqual(timer.completedLaps,0,"Rejected recovery: \(reason)")
+        }
+    }
+    func testCrossingRecoveryChecksBoxScaleAndDoesNotCompletePractice() {
+        for resized in [false,true] {
+            var timer = LapTimer(requiresPractice:resized == false);timer.setLine(line)
+            if resized { observe(&timer,y:0.4,t:1);observe(&timer,y:0.6,t:1.1);timer.breakContinuity() }
+            func point(_ y:Double,_ t:Double,_ size:Double = 0.03) -> LapEvent? {
+                timer.observe(TrackPoint(x:0.5,y:y),timestamp:t,box:TrackBox(x:0.5-size/2,y:y-size/2,width:size,height:size))
+            }
+            _ = point(0.49,5);_ = point(0.5025,5.03);timer.observe(nil,timestamp:5.06)
+            _ = point(0.52,5.10,0.15);_ = point(0.53,5.13,0.15)
+            XCTAssertEqual(timer.completedLaps,0)
+            if !resized { XCTAssertFalse(timer.practiceStarted,"Practice still requires an uninterrupted crossing") }
+        }
+    }
     func testCoordinatesAndCommandsRejectMalformedInput() {
         XCTAssertFalse(TrackBox(x: .nan, y: 0, width: 0.1, height: 0.1).isValid)
         XCTAssertFalse(TrackBox(x: 0.95, y: 0.2, width: 0.1, height: 0.1).isValid)

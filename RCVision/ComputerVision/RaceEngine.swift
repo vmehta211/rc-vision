@@ -116,11 +116,12 @@ public final class RaceEngine {
         guard sessionActive else { car = nil; return (snapshot,nil,nil) }
         car = tracker.process(pixelBuffer, timestamp: timestamp, stationaryHold:timer.requiresStationaryHold)
         latestTimestamp = timestamp
-        if car?.acquired == true { timer.breakContinuity(); boundaries.breakContinuity() }
+        if car?.acquired == true { timer.interruptTracking(at:timestamp); boundaries.breakContinuity() }
         let lap = timer.snapshot(at:timestamp)
         timer.setBoundaryMonitoring(boundaries.snapshot.outer != nil)
         var boundaryEvent = boundaries.observe(car?.box?.center,timestamp:timestamp,phase:lap.startPhase,lapNumber:lap.running ? lap.completedLaps+1 : nil)
         var event = timer.observe(car?.box?.center, timestamp: timestamp, box:car?.box, stagingAllowed:boundaries.snapshot.isOutside != true)
+        if case .completed(let completed)? = event { boundaries.assignNextLap(since:completed.crossingTimestamp,number:completed.number+1) }
         if let incident = boundaryEvent, let number = timer.recordBoundaryCrossing(timestamp:incident.timestamp) { boundaryEvent = boundaries.assignLap(incident,number:number) }
         if case .completed(let completed)? = event, let updated = timer.snapshot(at:timestamp).recentLaps.last, updated.number == completed.number { event = .completed(updated) }
         if case .started? = event { tracker.finishPractice() }

@@ -26,3 +26,5 @@
 - Count each confirmed boundary excursion once per lap using its first outside capture PTS; delayed confirmation can update the preceding completed lap. Keep practice separate, bounded history and session totals, and preserve unknown counts for legacy/unmonitored results.
 
 - A known car may use a bounded local recovery window across a nearby boundary for at most two seconds since its last observation. Initial acquisition and idle recording stay masked. Motion reseeding requires two nearby appearance/size-matched proposals, breaks lap continuity, and never fabricates a box through missing observations. Log tracker loss reasons.
+
+- Timed laps may retain one finite, forward intersection already measured between adjacent valid observations for 0.20 seconds after the last valid sample. Recovery needs two nearby outgoing-side observations with plausible box scale. Clear all anchors across loss; never interpolate through missing frames. Hard resets, source/geometry changes, long loss and practice/countdown discard pending recovery. Use the original intersection PTS and attribute boundary incidents against it.

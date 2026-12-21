@@ -154,7 +154,7 @@ final class RaceTrackingConsumer: FrameConsumer {
                             recorder?.log("timedLapsStarted", timestamp:time)
                             announce("Lap \(result.snapshot.lap.completedLaps+1).",lapResult:true)
                         case .completed(let lap):
-                            var fields:[String:Any] = ["lap":lap.number,"seconds":lap.seconds]
+                            var fields:[String:Any] = ["lap":lap.number,"seconds":lap.seconds,"confirmedAtCapturePTS":time,"confirmationDelaySeconds":max(0,time-lap.crossingTimestamp)]
                             if let count = lap.boundaryCrossings { fields["boundaryCrossings"] = count }
                             recorder?.log("lapCompleted", timestamp:lap.crossingTimestamp, fields:fields)
                             let best = result.snapshot.lap.bestLapSeconds == lap.seconds && lap.number > 1 ? " Best." : ""
