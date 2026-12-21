@@ -6,7 +6,7 @@ public struct HTTPRequest {
     public let headers: [String: String]
     public let body: Data
     public static let maximumHeaderBytes = 8192
-    public static let maximumBodyBytes = 2048
+    public static let maximumBodyBytes = 8192
     public static func parse(_ data: Data) throws -> HTTPRequest? {
         guard data.count <= maximumHeaderBytes + maximumBodyBytes + 4 else { throw ParseError.tooLarge }
         guard let end = data.range(of: Data("\r\n\r\n".utf8)) else {

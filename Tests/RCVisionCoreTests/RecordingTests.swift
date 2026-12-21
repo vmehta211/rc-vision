@@ -3,6 +3,70 @@ import AVFoundation
 @testable import RCVisionCore
 
 final class RecordingTests: XCTestCase {
+    func testBulkDeletionSnapshotsSavedSegmentsAndKeepsActiveAndUnrelatedFiles() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:folder) }
+        for name in ["one.mov","one.jsonl","one.complete","two.mov","two.jsonl","two.complete","orphan.mov","orphan.complete","active.mov","notes.txt","blocked.mov","blocked.complete"] { try Data("test".utf8).write(to:folder.appendingPathComponent(name)) }
+        try FileManager.default.createDirectory(at:folder.appendingPathComponent("blocked.jsonl"),withIntermediateDirectories:true)
+        try Data("keep".utf8).write(to:folder.appendingPathComponent("blocked.jsonl/private.txt"))
+        let recorder = DebugSessionRecorder(directory:folder)
+        let result = await withCheckedContinuation { continuation in recorder.deleteAllSaved { continuation.resume(returning:($0,$1)) } }
+        XCTAssertEqual(result.0,3); XCTAssertEqual(result.1,1); XCTAssertEqual(recorder.files().count,1)
+        XCTAssertEqual(Set(try FileManager.default.contentsOfDirectory(atPath:folder.path)),Set(["active.mov","notes.txt","blocked.mov","blocked.complete","blocked.jsonl"]))
+    }
+    func testMotionRequiresConfirmationIgnoresBrightnessAndHasBoundedTail() {
+        func image(_ offset:Int?,brightness:UInt8 = 180) -> DetectionImage {
+            var pixels = [UInt8](repeating:brightness,count:6000)
+            if let offset { for y in 20..<30 { for x in offset..<(offset+15) { pixels[y*100+x] = 30 } } }
+            return DetectionImage(width:100,height:60,pixels:pixels)
+        }
+        var monitor = RecordingActivityMonitor()
+        XCTAssertFalse(monitor.observe(image(nil),timestamp:0))
+        XCTAssertFalse(monitor.observe(image(nil,brightness:210),timestamp:0.2))
+        XCTAssertFalse(monitor.observe(image(10),timestamp:0.4))
+        XCTAssertTrue(monitor.observe(image(35),timestamp:0.6))
+        for i in 4...52 { XCTAssertTrue(monitor.observe(image(35),timestamp:Double(i)/5)) }
+        XCTAssertFalse(monitor.observe(image(35),timestamp:10.8))
+        monitor.reset(); XCTAssertFalse(monitor.observe(image(35),timestamp:11))
+    }
+    func testAutomaticArmingDoesNotSaveStaticIdleFramesOrDiagnostics() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:folder) }
+        let recorder = DebugSessionRecorder(directory:folder)
+        var raw:CVPixelBuffer?; CVPixelBufferCreate(kCFAllocatorDefault,160,100,kCVPixelFormatType_32BGRA,nil,&raw)
+        let buffer = try XCTUnwrap(raw)
+        CVPixelBufferLockBaseAddress(buffer,[]); memset(CVPixelBufferGetBaseAddress(buffer),100,CVPixelBufferGetBytesPerRow(buffer)*100); CVPixelBufferUnlockBaseAddress(buffer,[])
+        recorder.armAutomatic()
+        for i in 0..<6 { recorder.offer(buffer,pts:CMTime(seconds:Double(i)/5,preferredTimescale:600),hostTime:ProcessInfo.processInfo.systemUptime); recorder.log("idleDiagnostics"); try await Task.sleep(nanoseconds:210_000_000) }
+        XCTAssertFalse(recorder.isRecording); XCTAssertTrue(recorder.files().isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath:folder.path))
+        recorder.setRaceActive(true)
+        recorder.offer(buffer,pts:CMTime(seconds:2,preferredTimescale:600),hostTime:ProcessInfo.processInfo.systemUptime)
+        try await Task.sleep(nanoseconds:150_000_000)
+        recorder.setCaptureAvailable(false)
+        for _ in 0..<40 { if recorder.files().count==2 { break }; try await Task.sleep(nanoseconds:50_000_000) }
+        XCTAssertFalse(recorder.isRecording); XCTAssertEqual(recorder.files().count,2)
+        let log = try XCTUnwrap(recorder.files().first { $0.pathExtension == "jsonl" })
+        XCTAssertFalse(try String(contentsOf:log).contains("idleDiagnostics"))
+        recorder.stop()
+    }
+
+    func testOnlyFinalizedRecordingPairsCanBeDeleted() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:folder) }
+        for name in ["saved.mov","saved.jsonl","saved.complete","active.mov"] { try Data("test".utf8).write(to:folder.appendingPathComponent(name)) }
+        let recorder = DebugSessionRecorder(directory:folder)
+        let invalid = await withCheckedContinuation { continuation in recorder.deleteSegment(named:"../saved.mov") { continuation.resume(returning:$0) } }
+        XCTAssertFalse(invalid)
+        let active = await withCheckedContinuation { continuation in recorder.deleteSegment(named:"active.mov") { continuation.resume(returning:$0) } }
+        XCTAssertFalse(active)
+        let deleted = await withCheckedContinuation { continuation in recorder.deleteSegment(named:"saved.mov") { continuation.resume(returning:$0) } }
+        XCTAssertTrue(deleted); XCTAssertTrue(recorder.files().isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath:folder.appendingPathComponent("saved.jsonl").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath:folder.appendingPathComponent("active.mov").path))
+    }
     func testRecordingPreservesCaptureClockAndExportsFinalizedVideoAndJSONL() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:folder) }

@@ -90,12 +90,22 @@ Date: 2026-12-20 (America/Los_Angeles).
 - Browser fixture check exercised the missing-infield/manual-gate fallback caused by a moving object obscuring a border: drew/adjusted a proposed gate, saved it without activating timing, then applied the combined setup and confirmed the waiting-for-practice state. Direct mDNS browser navigation was unavailable in the in-app browser; actual-phone requests and snapshots were verified through the LAN API.
 - These are one-shot calibration and replay checks. Real-course timing accuracy, audible cues and native handle ergonomics still require physical testing. No time penalties are applied.
 
+## Remote workflow, automatic recording and countdown verification
+
+- **52 tests pass**: session-gated setup, atomic course replacement/deletion, stale revision rejection, remote command validation, debounced cues, practice pass-through, stationary approach, countdown/Go/forward launch, movement/loss/gap cancellation, known-car stationary hold, idle recording, motion confirmation/tail and safe bulk deletion. Legacy capture-clock timing and moving-only acquisition checks still pass.
+- A GPT-6.3 architecture review identified and led to fixes for manual-box editing, scan/editor conflicts, stale frozen views, stabilization invalidation, idle frame/log overhead and commands suppressing in-flight crossing events. Commands now serialize behind completed frame processing.
+- Browser fixture checks covered deleting a detected gate, deleting a selected boundary vertex, undo, atomic save, explicit Start/Stop, active-session manual car-box adjustment and bulk-delete confirmation/cancellation. Only disposable test fixtures were deleted in automated tests; actual phone footage was preserved.
+- Clean optimized iOS build, subsequent final build and strict signature verification pass. Version **0.7.0 (7)** installed/launched on the iPhone over the paired local network at approximately **22:26 PST, December 20, 2026**. HTTP remained reachable during camera/stream pause, and paused capture rejects Start/Detect rather than leaving a stuck scan.
+- On the actual static tripod view, recording changed from active to **Armed — waiting for activity or motion** after the initial activity window. Further GET polling did not reactivate it; car analysis was **0 FPS** throughout quiet setup. This is an observed idle-state check, not a battery or sustained racing benchmark.
+- The supplied 788-frame two-lap recording now remains in practice with **zero timed laps**: the car never stops for the new countdown. Deterministic tests cover the complete stop/countdown/start sequence; the physical stopped-car countdown and tone audibility require a driving check on the course.
+- The final live scan produced 26-point outer/infield polygons and a cross-track gate; the browser draft was visually inspected and left unsaved for user review. An earlier scan omitted an ambiguous gate, so manual correction remains necessary around parked objects. Calibration stays a proposal until Save track; timing stays stopped until Start session.
+
 ## Known limitations
 
-- M1/M2 prototype: no authentication/TLS, remote settings write, full-resolution snapshot, full-resolution production recording, full calibration, automatic multi-car tracking or drift scoring. No WebRTC/HLS.
+- M1/M2 prototype: no authentication/TLS, full-resolution snapshot, full-resolution production recording, full calibration, automatic multi-car tracking or drift scoring. No WebRTC/HLS.
 - Camera defaults and supported formats must be verified on the actual device. Simulator cannot emulate the physical rear ultra-wide lens.
 - The snapshot reuses the stream JPEG to preserve one encode per frame. A separate full-resolution request path is M3.
-- The web viewer can configure tracking, finish line, lap reset/stop and voice. Camera settings remain read-only remotely. Native controls configure the camera and stream.
+- The web viewer now includes camera/stream/audio/screen settings, explicit race sessions, atomic editable/deletable course drafts, and recording management. Initial OS permissions and port setup remain native.
 - The app must remain foregrounded; screen lock/background pauses capture and server. Dim mode avoids locking.
 - Native camera/stream settings are session-local and reset on relaunch. Wi-Fi IPv4 URL discovery currently uses iPhone interface en0; IPv6-only networks are not covered.
 - Listener failures show an error and have a manual Restart server action. Network changes trigger automatic restart; the browser must use the new URL after an IP address change.

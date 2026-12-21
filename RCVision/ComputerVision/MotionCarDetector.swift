@@ -7,9 +7,9 @@ public struct DetectionImage {
     public let height: Int
     public let pixels: [UInt8]
     public init(width: Int, height: Int, pixels: [UInt8]) { self.width = width; self.height = height; self.pixels = pixels }
-    public init?(pixelBuffer: CVPixelBuffer) {
+    public init?(pixelBuffer: CVPixelBuffer, maxEdge: Int = 640) {
         let sourceWidth = CVPixelBufferGetWidth(pixelBuffer), sourceHeight = CVPixelBufferGetHeight(pixelBuffer)
-        let scale = min(1, 640.0 / Double(max(sourceWidth, sourceHeight)))
+        let scale = min(1, Double(max(16,min(640,maxEdge))) / Double(max(sourceWidth, sourceHeight)))
         width = max(1, Int(Double(sourceWidth) * scale)); height = max(1, Int(Double(sourceHeight) * scale))
         CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }

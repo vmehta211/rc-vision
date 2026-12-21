@@ -2,6 +2,9 @@ import Foundation
 import CoreVideo
 
 public struct RaceSnapshot: Codable {
+    public let session: SessionSnapshot
+    public let courseRevision: String
+    public let manualSeedBox: TrackBox?
     public let car: CarObservation?
     public let lap: LapSnapshot
     public let tape: TapeScanSnapshot
@@ -16,17 +19,45 @@ public final class RaceEngine {
     private var boundaries = TrackBoundaryMonitor()
     private var timer = LapTimer()
     private var car: CarObservation?
+    public private(set) var sessionActive = false
+    public private(set) var lastCommandError: String?
+    private var courseRevision = UUID().uuidString
+    private var manualSeedBox: TrackBox?
+    private var sourceSize: (Int,Int)?
     private var latestTimestamp = 0.0
-    public init() {}
-    public var snapshot: RaceSnapshot { RaceSnapshot(car: car, lap: timer.snapshot(at: latestTimestamp), tape:tape,boundary:boundaries.snapshot) }
-    public func apply(_ command: TrackingCommand) {
-        guard command.isValid else { return }
+    public init() { tracker.stop() }
+    public var snapshot: RaceSnapshot {
+        let lap = timer.snapshot(at:latestTimestamp)
+        let phase = !sessionActive ? "setup" : lap.startPhase
+        let message = !sessionActive ? (lap.line == nil ? "Set up the track and start/finish" : "Ready — start a session when you are ready") : lap.message
+        return RaceSnapshot(session:SessionSnapshot(active:sessionActive,phase:phase,message:message),courseRevision:courseRevision,manualSeedBox:manualSeedBox,car: car, lap: timer.snapshot(at: latestTimestamp), tape:tape,boundary:boundaries.snapshot) }
+    @discardableResult public func apply(_ command: TrackingCommand) -> Bool {
+        lastCommandError = nil
+        func reject(_ message:String) -> Bool { lastCommandError = message; return false }
+        guard command.isValid else { return reject("Invalid command or geometry.") }
+        let geometry = ["course","line","clearLine","boundary","infield","clearBoundary","clearOuter","clearInfield","detectTape","applyTape","tapeBoundary","tapeInfield","tapeLine","cancelTape"]
+        if sessionActive && geometry.contains(command.action) { return reject("Stop the session before editing the track.") }
+        if command.action == "course" && command.revision != courseRevision { return reject("Track or camera changed in another window. Reload the track before saving.") }
+        if command.action == "start" && sessionActive { return true }
+        if command.action == "start" && (timer.line == nil || tape.proposal != nil || tape.status == "scanning") { return reject("Save a start/finish line and finish track review before starting.") }
         switch command.action {
-        case "auto": tracker.startAutomatic(); timer.breakContinuity(); car = nil
-        case "select": tracker.select(command.box!); timer.breakContinuity(); car = nil
+        case "start":
+            timer.reset(); boundaries.reset(); sessionActive = true
+            if let manualSeedBox { tracker.select(manualSeedBox) } else { tracker.startAutomatic() }
+            car = nil
+        case "course":
+            let course = command.course!
+            boundaries.clearGeometry()
+            if let outer = course.outer { boundaries.setOuter(outer) }
+            if let infield = course.infield { boundaries.setExclusion(infield) }
+            timer.reset(clearLine:true)
+            if let line = course.startFinish { timer.setLine(line) }
+            tracker.setStartLine(course.startFinish); tracker.stop(); car = nil; tape = TapeScanSnapshot()
+        case "auto": manualSeedBox = nil; if sessionActive { tracker.startAutomatic() }; timer.breakContinuity(); car = nil
+        case "select": manualSeedBox = command.box; if sessionActive { tracker.select(command.box!) }; timer.breakContinuity(); car = nil
         case "line": if tape.proposal != nil { tape.proposal?.startFinish = command.line! }; boundaries.reset(); timer.setLine(command.line!); tracker.setStartLine(command.line!); car = nil
-        case "reset": boundaries.reset(); timer.reset(); tracker.startAutomatic(); car = nil
-        case "stop": tracker.stop(); timer.suspend(); car = nil
+        case "reset": sessionActive = false; boundaries.reset(); timer.reset(); tracker.stop(); car = nil
+        case "stop": sessionActive = false; tracker.stop(); timer.suspend(); car = nil
         case "detectTape": tape = TapeScanSnapshot(); tape.status = "scanning"; tape.message = "Looking for closed blue tape outlines…"
         case "cancelTape": tape = TapeScanSnapshot()
         case "tapeBoundary": if tape.proposal != nil { tape.proposal?.outer = command.polygon! }
@@ -43,18 +74,26 @@ public final class RaceEngine {
             }
         case "boundary": boundaries.setOuter(command.polygon!)
         case "infield": boundaries.setExclusion(command.polygon!)
+        case "clearLine": timer.reset(clearLine:true); tracker.setStartLine(nil); tracker.stop(); car = nil
+        case "clearOuter": boundaries.clearGeometry()
         case "clearBoundary": boundaries.clearGeometry()
         case "clearInfield": boundaries.clearExclusions()
         case "buzzer": boundaries.buzzerEnabled = command.enabled!
         case "voice": timer.voiceEnabled = command.enabled!
         default: break
         }
-        if ["boundary","infield","clearBoundary","clearInfield"].contains(command.action) { tape = TapeScanSnapshot() }
+        if geometry.contains(command.action) && !["detectTape","cancelTape","tapeBoundary","tapeInfield","tapeLine"].contains(command.action) { courseRevision = UUID().uuidString }
+        if !sessionActive { tracker.stop(); car = nil }
+        if ["boundary","infield","clearBoundary","clearOuter","clearLine","clearInfield"].contains(command.action) { tape = TapeScanSnapshot() }
         if ["auto","select","stop"].contains(command.action) { boundaries.breakContinuity() }
+        return true
     }
-    public func invalidateGeometry() { tape = TapeScanSnapshot(); boundaries.clearGeometry(); tracker.setStartLine(nil); timer.reset(clearLine: true); car = nil }
+    public func invalidateGeometry() { sessionActive = false; courseRevision = UUID().uuidString; manualSeedBox = nil; tape = TapeScanSnapshot(); boundaries.clearGeometry(); tracker.setStartLine(nil); timer.reset(clearLine: true); tracker.stop(); car = nil }
     public func process(_ pixelBuffer: CVPixelBuffer, timestamp: Double) -> (snapshot: RaceSnapshot, event: LapEvent?, boundaryEvent: BoundaryIncident?) {
         guard timestamp.isFinite else { return (snapshot, nil, nil) }
+        let size = (CVPixelBufferGetWidth(pixelBuffer),CVPixelBufferGetHeight(pixelBuffer))
+        if let sourceSize, sourceSize != size { invalidateGeometry() }
+        sourceSize = size
         if let proposal = tape.proposal, proposal.frameWidth != CVPixelBufferGetWidth(pixelBuffer) || proposal.frameHeight != CVPixelBufferGetHeight(pixelBuffer) {
             tape.proposal = nil; tape.status = "failed"; tape.message = "Camera view changed. Detect blue tape again."
         }
@@ -69,12 +108,14 @@ public final class RaceEngine {
                 tape.status = "failed"; tape.message = error.localizedDescription
             }
         }
-        car = tracker.process(pixelBuffer, timestamp: timestamp)
+        latestTimestamp = timestamp
+        guard sessionActive else { car = nil; return (snapshot,nil,nil) }
+        car = tracker.process(pixelBuffer, timestamp: timestamp, stationaryHold:timer.requiresStationaryHold)
         latestTimestamp = timestamp
         if car?.acquired == true { timer.breakContinuity(); boundaries.breakContinuity() }
         let lap = timer.snapshot(at:timestamp)
-        let boundaryEvent = boundaries.observe(car?.box?.center,timestamp:timestamp,phase:lap.practicing ? "practice" : lap.running ? "timed" : "waiting",lapNumber:lap.running ? lap.completedLaps+1 : nil)
-        let event = timer.observe(car?.box?.center, timestamp: timestamp)
+        let boundaryEvent = boundaries.observe(car?.box?.center,timestamp:timestamp,phase:lap.startPhase,lapNumber:lap.running ? lap.completedLaps+1 : nil)
+        let event = timer.observe(car?.box?.center, timestamp: timestamp, box:car?.box, stagingAllowed:boundaries.snapshot.isOutside != true)
         if case .started? = event { tracker.finishPractice() }
         return (snapshot, event, boundaryEvent)
     }

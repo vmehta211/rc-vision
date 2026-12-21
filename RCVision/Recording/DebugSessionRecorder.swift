@@ -10,6 +10,15 @@ public final class DebugSessionRecorder {
     private let lock = NSLock()
     private let context = CIContext(options: [.cacheIntermediates: false])
     private var enabled = false
+    private var automaticArmed = false
+    private var automaticFaulted = false
+    private var captureAvailable = true
+    private var raceActive = false
+    private var interactionUntil = -Double.infinity
+    private var motion = RecordingActivityMonitor()
+    private var lastMotionSample = -Double.infinity
+    private var motionActive = false
+    private var resetMotion = true
     private var scheduled = false
     private var pending: (CVPixelBuffer, CMTime, Double)?
     private var events: [[String: Any]] = []
@@ -34,11 +43,65 @@ public final class DebugSessionRecorder {
         message = text; lock.unlock(); onMessage(text)
     }
     public func start() {
-        lock.lock(); enabled = true; lock.unlock()
+        lock.lock(); automaticArmed = false; automaticFaulted = false; enabled = true; lock.unlock()
         queue.async { self.report("Recording debug video and logs") }
     }
+    /// Arm activity-based recording without producing idle video/logs.
+    public func armAutomatic() {
+        lock.lock(); automaticArmed = true; automaticFaulted = false; resetMotion = true; lock.unlock()
+        queue.async { if !self.isRecording { self.report("Armed — waiting for activity or motion") } }
+    }
+    public var isRecording: Bool { lock.lock(); defer { lock.unlock() }; return enabled }
+    public func noteUserActivity() {
+        lock.lock(); defer { lock.unlock() }
+        interactionUntil = ProcessInfo.processInfo.systemUptime+30
+        if automaticArmed && captureAvailable && !automaticFaulted { enabled = true }
+    }
+    public func setRaceActive(_ active:Bool) {
+        lock.lock(); defer { lock.unlock() }; raceActive = active
+        if active && automaticArmed && captureAvailable && !automaticFaulted { enabled = true }
+    }
+    public func setCaptureAvailable(_ available:Bool) {
+        lock.lock(); guard captureAvailable != available else { lock.unlock(); return }; captureAvailable = available; resetMotion = true
+        if !available { enabled = false; pending = nil; interactionUntil = -.infinity }
+        lock.unlock()
+        if !available { queue.async { self.flushEvents(); self.finish(); if self.automaticIsArmed { self.report("Armed — camera paused") } } }
+        else { queue.async { if self.automaticIsArmed && !self.isRecording { self.report("Armed — waiting for activity or motion") } } }
+    }
+    private var automaticIsArmed: Bool { lock.lock(); defer { lock.unlock() }; return automaticArmed && !automaticFaulted }
+    /// Delete a single snapshot of saved segments; the active writer and unrelated files survive.
+    public func deleteAllSaved(completion:@escaping (Int,Int)->Void) {
+        queue.async {
+            let bases = Set(self.files().map { $0.deletingPathExtension() })
+            var deleted = 0, failed = 0
+            for base in bases { if self.removeFinalized(base) { deleted += 1 } else { failed += 1 } }
+            completion(deleted,failed)
+        }
+    }
+    private func removeFinalized(_ base:URL) -> Bool {
+        guard base.lastPathComponent != currentID, regularFile(base.appendingPathExtension("complete")) else { return false }
+        for ext in ["mov","jsonl"] {
+            let file = base.appendingPathExtension(ext)
+            if FileManager.default.fileExists(atPath:file.path) && !regularFile(file) { return false }
+        }
+        do {
+            try FileManager.default.removeItem(at:base.appendingPathExtension("complete"))
+            for ext in ["mov","jsonl"] { let file = base.appendingPathExtension(ext); if FileManager.default.fileExists(atPath:file.path) { try FileManager.default.removeItem(at:file) } }
+            return true
+        } catch { return false }
+    }
+    public func saveSegment() {
+        queue.async { self.flushEvents(); self.finish() }
+    }
+    /// Only completed pairs owned by this recorder are removable. An open download retains its file handle.
+    public func deleteSegment(named name:String,completion:@escaping (Bool)->Void) {
+        queue.async {
+            guard let url = self.file(named:name) else { completion(false); return }
+            completion(self.removeFinalized(url.deletingPathExtension()))
+        }
+    }
     public func stop(completion: @escaping () -> Void = {}) {
-        lock.lock(); enabled = false; pending = nil; lock.unlock()
+        lock.lock(); enabled = false; automaticArmed = false; resetMotion = true; pending = nil; interactionUntil = -.infinity; lock.unlock()
         queue.async {
             self.stopCompletions.append(completion)
             self.flushEvents(); self.report("Saving debug recording…"); self.finish()
@@ -54,7 +117,8 @@ public final class DebugSessionRecorder {
     public func offer(_ buffer: CVPixelBuffer, pts: CMTime, hostTime: Double) {
         guard pts.seconds.isFinite else { return }
         lock.lock(); defer { lock.unlock() }
-        guard enabled else { return }
+        guard captureAvailable, enabled || (automaticArmed && !automaticFaulted) else { return }
+        if !enabled && hostTime-lastMotionSample < 0.2 { return }
         if pending != nil { dropped += 1 }
         pending = (buffer, pts, hostTime)
         scheduleLocked()
@@ -82,7 +146,7 @@ public final class DebugSessionRecorder {
         do { try logFile.write(contentsOf: data) }
         catch {
             try? logFile.close(); self.logFile = nil
-            lock.lock(); enabled = false; pending = nil; lock.unlock()
+            lock.lock(); enabled = false; automaticFaulted = true; pending = nil; lock.unlock()
             report("Debug recording stopped: log write failed. \(error.localizedDescription)")
             queue.async { self.finish() }
         }
@@ -117,7 +181,20 @@ public final class DebugSessionRecorder {
     }
     private func drain() {
         lock.lock(); let frame = pending; pending = nil; let active = enabled; lock.unlock()
-        if active, !finishing, let (buffer,pts,host) = frame {
+        var shouldRecord = active
+        if let (buffer,_,host) = frame {
+            lock.lock(); let armed = automaticArmed && !automaticFaulted, available = captureAvailable, reset = resetMotion; resetMotion = false; let sample = host-lastMotionSample >= 0.2; if sample { lastMotionSample = host }; lock.unlock()
+            if reset { motion.reset(); motionActive = false }
+            if armed {
+                if sample, let image = DetectionImage(pixelBuffer:buffer,maxEdge:160) { motionActive = motion.observe(image,timestamp:host) }
+                lock.lock()
+                shouldRecord = automaticArmed && !automaticFaulted && captureAvailable && (raceActive || host<interactionUntil || motionActive)
+                let wasRecording = enabled; enabled = shouldRecord
+                lock.unlock()
+                if wasRecording && !shouldRecord { flushEvents(); finish(); report("Armed — waiting for activity or motion") }
+            } else if !available { shouldRecord = false }
+        }
+        if shouldRecord, !finishing, let (buffer,pts,host) = frame {
             autoreleasepool {
                 do {
                     if let firstPTS, pts.seconds-firstPTS >= 120 || sourceSize != CGSize(width:CVPixelBufferGetWidth(buffer),height:CVPixelBufferGetHeight(buffer)) { finish() }
@@ -139,7 +216,7 @@ public final class DebugSessionRecorder {
                 } catch {
                     finish()
                     if writer == nil { try? logFile?.close(); logFile = nil }
-                    lock.lock(); enabled = false; lock.unlock()
+                    lock.lock(); enabled = false; automaticFaulted = true; lock.unlock()
                     report("Debug recording stopped: \(error.localizedDescription)")
                 }
             }
@@ -174,17 +251,21 @@ public final class DebugSessionRecorder {
         }
     }
     /// Only finalized segments are shared. Never expose an app-container path from a request.
+    private func regularFile(_ url:URL) -> Bool {
+        guard let values = try? url.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey]) else { return false }
+        return values.isRegularFile == true && values.isSymbolicLink != true
+    }
     public func files() -> [URL] {
         let urls = (try? FileManager.default.contentsOfDirectory(at:directory,includingPropertiesForKeys:nil)) ?? []
-        let complete = Set(urls.filter { $0.pathExtension == "complete" }.map { $0.deletingPathExtension().lastPathComponent })
-        return urls.filter { ["mov","jsonl"].contains($0.pathExtension) && complete.contains($0.deletingPathExtension().lastPathComponent) }.sorted { $0.lastPathComponent > $1.lastPathComponent }
+        let complete = Set(urls.filter { $0.pathExtension == "complete" && regularFile($0) }.map { $0.deletingPathExtension().lastPathComponent })
+        return urls.filter { ["mov","jsonl"].contains($0.pathExtension) && regularFile($0) && complete.contains($0.deletingPathExtension().lastPathComponent) }.sorted { $0.lastPathComponent > $1.lastPathComponent }
     }
     public func file(named name: String) -> URL? { files().first { $0.lastPathComponent == name } }
     private enum RecordingError: LocalizedError {
         case lowSpace, storageLimit, fileCreation, encoder
         var errorDescription: String? {
             switch self {
-            case .storageLimit: return "Debug storage reached 4 GB. Export and remove recordings in Files before continuing."
+            case .storageLimit: return "Debug storage reached 4 GB. Export and remove recordings in the web Recordings tab before continuing."
             case .lowSpace: return "Less than 512 MB free. Free space before recording again."
             case .fileCreation: return "Could not create debug log."
             case .encoder: return "Video encoder unavailable."

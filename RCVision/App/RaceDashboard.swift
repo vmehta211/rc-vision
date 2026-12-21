@@ -10,7 +10,7 @@ struct RaceDashboard: View {
                 HStack {
                     VStack(alignment: .leading) { Text("LAPS").font(.caption).foregroundStyle(.secondary); Text("\(lap.completedLaps)").font(.largeTitle.monospacedDigit()) }
                     Spacer()
-                    VStack(alignment: .trailing) { Text(lap.message).font(.caption).foregroundStyle(.secondary); Text(String(format: "%.2f s", state.elapsedSeconds)).font(.largeTitle.monospacedDigit()) }
+                    VStack(alignment: .trailing) { Text(state.snapshot.session.message).font(.caption).foregroundStyle(.secondary); Text(String(format: "%.2f s", state.elapsedSeconds)).font(.largeTitle.monospacedDigit()) }
                 }
                 HStack {
                     Text("Last: " + (lap.lastLapSeconds.map { String(format: "%.2f s", $0) } ?? "—"))
@@ -29,6 +29,7 @@ struct RaceDashboard: View {
 
 struct TapeCalibrationControls: View {
     let race: RaceTrackingConsumer
+    let cameraRunning: Bool
     let editOuter: () -> Void
     let editInfield: () -> Void
     let editLine: () -> Void
@@ -36,7 +37,7 @@ struct TapeCalibrationControls: View {
         TimelineView(.periodic(from:.now,by:0.2)) { _ in
             let tape = race.viewState().snapshot.tape
             VStack(alignment:.leading,spacing:8) {
-                Button("Detect blue tape") { race.command(TrackingCommand(action:"detectTape")) }.buttonStyle(.bordered).disabled(tape.status == "scanning")
+                Button("Detect blue tape") { race.command(TrackingCommand(action:"detectTape")) }.buttonStyle(.bordered).disabled(!cameraRunning || tape.status == "scanning" || race.viewState().snapshot.session.active)
                 Text(tape.message).font(.caption).foregroundStyle(tape.status == "failed" ? .orange : .secondary)
                 if tape.proposal != nil {
                     HStack {

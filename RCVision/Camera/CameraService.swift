@@ -76,6 +76,7 @@ final class CameraService: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     }
     private func permissionDenied() { queue.async { self.report.error = "Camera access denied. Enable Camera for RC Vision in iPhone Settings."; self.emit() } }
     func start() { queue.async { self.desiredRunning = true; self.startSession() } }
+    func restart() { queue.async { self.session.stopRunning(); self.desiredRunning = true; self.startSession() } }
     func stop() { queue.async { self.desiredRunning = false; self.session.stopRunning(); self.report.running = false; self.emit() } }
     private func startSession() {
         do {

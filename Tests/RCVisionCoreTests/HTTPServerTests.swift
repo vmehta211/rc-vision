@@ -73,7 +73,7 @@ final class HTTPServerTests: XCTestCase {
     func testRoutesAndOfflineViewerResource() throws {
         let (server, port, _) = launch(); defer { server.stop() }
         let home = get("/", port: port)
-        XCTAssertEqual(home.0, 200); XCTAssertTrue(String(decoding: home.1, as: UTF8.self).contains("RC VISION"))
+        XCTAssertEqual(home.0, 200); XCTAssertTrue(String(decoding: home.1, as: UTF8.self).contains("Set up your track"))
         XCTAssertFalse(String(decoding: home.1, as: UTF8.self).contains("https://"))
         for path in ["/api/health", "/api/status", "/api/camera/capabilities", "/api/camera/settings"] {
             let response = get(path, port: port); XCTAssertEqual(response.0, 200)
@@ -147,6 +147,31 @@ final class HTTPServerTests: XCTestCase {
         XCTAssertEqual(download.0,200); XCTAssertEqual(download.1,content)
         XCTAssertEqual(get("/recordings/missing.mov",port:port).0,404)
         XCTAssertEqual(get("/recordings/%2Fprivate.mov",port:port).0,404)
+    }
+    func testRemoteControlsAndCourseCommandsUseOriginChecksAndReportRejections() throws {
+        let (server,port,_) = launch(); defer { server.stop() }
+        server.controlHandler = { command,reply in reply(command.action != "restartCamera","Stop the session first") }
+        server.trackingCommandHandler = { command,reply in reply(command.action == "course","Session is not ready") }
+        func post(_ path:String,_ body:Data,origin:String? = nil) -> Int {
+            let done = expectation(description:path)
+            var request = URLRequest(url:URL(string:"http://127.0.0.1:\(port)\(path)")!)
+            request.httpMethod = "POST"; request.httpBody = body; request.setValue("application/json",forHTTPHeaderField:"Content-Type")
+            if let origin { request.setValue(origin,forHTTPHeaderField:"Origin") }
+            var status = 0
+            URLSession.shared.dataTask(with:request) { _,response,error in XCTAssertNil(error); status = (response as? HTTPURLResponse)?.statusCode ?? 0; done.fulfill() }.resume()
+            wait(for:[done],timeout:5); return status
+        }
+        XCTAssertEqual(post("/api/control",Data("{\"action\":\"capture\",\"enabled\":false}".utf8)),202)
+        XCTAssertEqual(post("/api/control",Data("{\"action\":\"capture\"}".utf8)),400)
+        XCTAssertEqual(post("/api/control",Data("{\"action\":\"capture\",\"enabled\":false}".utf8),origin:"https://outside.example"),403)
+        XCTAssertEqual(post("/api/control",Data("{\"action\":\"restartCamera\"}".utf8)),409)
+        XCTAssertEqual(post("/api/tracking",Data("{\"action\":\"start\"}".utf8)),409)
+        let points = (0..<32).map { i in TrackPoint(x:0.5+0.4*cos(Double(i)*2*Double.pi/32),y:0.5+0.4*sin(Double(i)*2*Double.pi/32)) }
+        let inner = (0..<32).map { i in TrackPoint(x:0.5+0.15*cos(Double(i)*2*Double.pi/32),y:0.5+0.15*sin(Double(i)*2*Double.pi/32)) }
+        let command = TrackingCommand(action:"course",course:CourseConfiguration(outer:TrackPolygon(points:points),infield:TrackPolygon(points:inner)),revision:UUID().uuidString)
+        let body = try JSONEncoder().encode(command)
+        XCTAssertGreaterThan(body.count,2048); XCTAssertLessThan(body.count,HTTPRequest.maximumBodyBytes)
+        XCTAssertEqual(post("/api/tracking",body),202)
     }
     func testInvalidPortReportsFailure() {
         let server = HTTPServer(metrics: Metrics(), wifiOnly: false)

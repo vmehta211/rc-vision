@@ -1,119 +1,291 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#101816"><title>RC Vision · Live camera</title>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0c1219">
+<title>RC Vision</title>
 <style>
-:root{color-scheme:dark;font:16px system-ui;background:#101816;color:#e6eee9}*{box-sizing:border-box}body{max-width:1280px;margin:auto;padding:24px}header,nav{display:flex;align-items:center;gap:16px;flex-wrap:wrap}h1{font-size:24px;letter-spacing:-1px;margin-right:auto}small{color:#9baea4}.pill{border:1px solid #3a5948;padding:6px 12px;border-radius:24px;color:#92edb3}main{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:20px}.viewer{position:relative;background:#050807;border:1px solid #304036;border-radius:16px;overflow:hidden;display:flex;align-items:center;justify-content:center;min-height:240px}.viewer img{display:block;width:100%;max-height:80vh;object-fit:contain}.viewer:fullscreen{border:0;border-radius:0}.viewer:fullscreen img{height:100vh;max-height:100vh}aside{border:1px solid #304036;border-radius:16px;padding:20px}h2{font-size:15px}dl{font-size:14px}dt{color:#9baea4;float:left;clear:left;margin-bottom:12px}dd{text-align:right;margin-bottom:12px}button,a.button{font:inherit;border:1px solid #486653;background:#243b2e;color:#e6eee9;border-radius:9px;padding:10px 16px;text-decoration:none;cursor:pointer}nav{margin:16px 0}footer{font-size:13px;color:#9baea4;margin-top:18px}#message{min-height:20px}.race{border:1px solid #3a5948;border-radius:12px;padding:14px;margin:16px 0}.race-numbers{display:flex;gap:30px;align-items:baseline;font-variant-numeric:tabular-nums}.race-numbers strong{font-size:34px}.race small{display:block;margin:8px 0}#selection{position:absolute;border:2px dashed #69e8ff;pointer-events:none;display:none}#selection-line{position:absolute;height:2px;background:#69e8ff;transform-origin:left center;pointer-events:none;display:none}.selecting{cursor:crosshair;touch-action:none;user-select:none}@media(max-width:760px){main{grid-template-columns:1fr}body{padding:14px}}
-</style></head><body><header><h1>RC VISION <small>/ live camera</small></h1><span class="pill" id="state">Connecting</span></header><nav><button id="fullscreen">Fullscreen</button><a class="button" href="/snapshot" target="_blank" rel="noopener">Open snapshot</a><button id="retry">Reconnect</button></nav><section class="race" aria-label="Lap timing">
-<div class="race-numbers"><span><small>COMPLETED LAPS</small><strong id="lap-count">0</strong></span><span><small id="lap-state">Set the start/finish line</small><strong id="lap-clock">0.00 s</strong></span></div>
-<small id="lap-times">Last: — · Best: —</small><small id="tracking-state">Tracking: off</small><small id="tape-state">Detect blue tape to suggest track boundaries</small><small id="bounds-state">Bounds: set track outline · no penalties</small>
-<nav><button id="auto-car">Auto detect / reacquire</button><button id="select-car">Manual box</button><button id="set-line">Set start/finish</button><button id="detect-tape">Detect blue tape</button><button id="use-tape" hidden>Use detected track</button><button id="discard-tape" hidden>Discard detection</button><button id="edit-tape-outer" hidden>Edit detected outline</button><button id="edit-tape-inner" hidden>Edit detected infield</button><button id="edit-tape-line" hidden>Edit detected start/finish</button><button id="set-boundary">Track outline</button><button id="set-infield">Infield area</button><button id="clear-boundary">Clear boundaries</button><button id="clear-infield">Clear infield</button><button id="buzzer">Buzzer: on (iPhone)</button><button id="test-buzzer">Test buzzer</button><button id="reset-laps">Reset laps and timer</button><button id="stop-tracking">Stop tracking</button><button id="voice">Voice: on (iPhone)</button><button id="undo-point" hidden>Undo point</button><button id="apply-selection" hidden>Apply selection</button><button id="cancel-selection" hidden>Cancel selection</button></nav>
-<small>Detect blue tape to suggest the borders and the cross-track start/finish strip. Review cyan boundaries and the pink gate, then Use detected track. Applying a detected gate restarts practice; unclear or multiple strips need manual selection. Then move the car. Detection and reacquisition are automatic; Manual box is an optional fallback. The first crossing starts an untimed practice lap; the next crossing starts timed lap 1. Drag cyan handles to adjust selections, then Apply. Optional: mark the outer course outline and the infield no drive area. Tap points in order, drag to adjust, then Apply. Orange boundaries and a red car box show out of bounds. The iPhone buzzes once per observed excursion; no time penalty yet. Keep the camera fixed. The iPhone speaks the results.</small>
-</section><p id="message" role="status"></p><main><section class="viewer" id="viewer"><img id="stream" alt="Live RC track camera" draggable="false"><svg id="draft" aria-label="Editable selection" style="position:absolute;pointer-events:none;overflow:visible"></svg></section><aside><h2>LIVE DIAGNOSTICS</h2><dl id="metrics"></dl><h2>DEBUG RECORDINGS</h2><p id="recording-status">Loading…</p><button id="refresh-recordings">Refresh saved files</button><div id="recordings"></div><small>Saved every two minutes, or stop recording on the iPhone to save now. Video and timestamped JSONL logs stay on the iPhone.</small><h2>CAMERA</h2><p id="camera">Waiting for camera…</p><small>Set camera, exposure and stream quality on the iPhone. Remote settings and original-resolution snapshots arrive in M3.</small></aside></main><footer>Local network only · Single-car tracking and lap timing · No external services. Keep RC Vision open on your iPhone.</footer>
+:root{color-scheme:dark;font:15px/1.5 system-ui,-apple-system,sans-serif;background:#0c1219;color:#e9f0f6;--muted:#94a5b6;--border:#293744;--accent:#95edc6;--outer:#66dbe6;--inner:#c3a4ff;--gate:#ffd878}
+*{box-sizing:border-box}body{margin:0}button,input,select{font:inherit}button,a.button{border:1px solid var(--border);border-radius:9px;padding:9px 13px;background:#1a2733;color:inherit;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px}button:hover,a.button:hover{background:#263949}button:disabled{opacity:.4;cursor:default}button.primary{background:var(--accent);color:#10251d;border-color:transparent;font-weight:650}button.danger{color:#ffaaa5;border-color:#744440}button.ghost{background:transparent}button.small{padding:5px 9px;font-size:13px}button[aria-selected=true]{background:#263b43;border-color:#5b998b;color:var(--accent)}[hidden]{display:none!important}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+header{display:flex;align-items:center;gap:14px;padding:16px 24px;border-bottom:1px solid var(--border)}.brand{font-size:19px;font-weight:750;letter-spacing:-.6px}.brand span{color:var(--accent)}.header-status{margin-left:auto;display:flex;gap:10px;align-items:center}.badge{font-size:12px;padding:4px 9px;border:1px solid var(--border);border-radius:20px;color:var(--muted)}.badge.live{color:var(--accent)}.badge.warn{color:#ffd878}.workspace{max-width:1800px;margin:auto;padding:20px;display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;align-items:start}.stage{min-width:0;border:1px solid var(--border);border-radius:15px;overflow:hidden;background:#080c11}.viewer{position:relative;aspect-ratio:16/9;background:#030608;display:flex;align-items:center;justify-content:center;min-height:240px}.viewer img{display:block;width:100%;height:100%;max-height:78vh;object-fit:contain}.viewer.editing{touch-action:none;cursor:crosshair}.viewer svg{position:absolute;pointer-events:none;overflow:visible}.viewer-tools{padding:10px 13px;border-top:1px solid var(--border);display:flex;gap:8px;flex-wrap:wrap;align-items:center}.viewer-tools .hint{margin-right:auto}.hint,small,.muted{color:var(--muted);font-size:13px}.editor-bar{background:#18242e;padding:12px;border-top:1px solid #4f6b7b}.editor-bar .row{margin:6px 0}.editor-bar .editor-title{font-weight:650}.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.grow{flex:1}.stage:fullscreen{display:flex;flex-direction:column;border:0;border-radius:0;width:100vw;height:100vh}.stage:fullscreen .viewer{flex:1;aspect-ratio:auto;min-height:0}.stage:fullscreen .viewer img{height:100%;max-height:100%;width:100%}.side{min-width:0}.tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-bottom:16px}.tabs button{padding:9px 3px;font-size:13px}.panel{border:1px solid var(--border);border-radius:14px;background:#111b25;padding:19px}.panel h1{font-size:21px;line-height:1.25;margin:0 0 8px;letter-spacing:-.5px}.panel h2{font-size:15px;margin:22px 0 10px}.panel p{margin:8px 0 15px}.panel>button.full{width:100%;margin:7px 0}.divider{height:1px;background:var(--border);margin:18px 0}.steps{display:flex;gap:8px;margin:18px 0}.step{flex:1;border-top:3px solid var(--border);padding-top:8px;font-size:12px;color:var(--muted)}.step.done{border-color:var(--accent);color:#d1e7dc}.shape-list{display:grid;gap:8px;margin:15px 0}.shape{width:100%;text-align:left;justify-content:flex-start;padding:11px}.dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}.shape .summary{margin-left:auto;font-size:12px;color:var(--muted)}.notice{border-left:3px solid #526879;background:#182632;padding:10px 12px;border-radius:4px;margin:12px 0;font-size:13px}.notice.warning{border-color:#e0b762;color:#f4dba8}.notice.error{border-color:#e18e87;color:#ffb8b2}.clock{font-size:49px;line-height:1.1;font-weight:650;font-variant-numeric:tabular-nums;letter-spacing:-2px;margin:12px 0}.numbers{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:19px 0}.numbers strong{display:block;font-size:20px;font-variant-numeric:tabular-nums}.numbers span{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted)}.status-line{display:flex;gap:6px;align-items:center;margin:12px 0;color:var(--muted);font-size:13px}.status-line.out{color:#ff9f98}.switch{display:flex;align-items:center;justify-content:space-between;gap:15px;margin:13px 0;font-size:14px}.switch input{width:18px;height:18px;accent-color:var(--accent)}label.field{display:block;font-size:13px;color:var(--muted);margin:13px 0}select,input[type=number]{display:block;background:#0d1720;color:inherit;width:100%;border:1px solid var(--border);border-radius:8px;padding:9px;margin-top:5px}input[type=range]{width:100%;accent-color:var(--accent)}details{border-top:1px solid var(--border);padding-top:13px;margin-top:17px}summary{cursor:pointer;font-size:14px;color:#c6d3df}.lap-list{list-style:none;margin:0;padding:0;font-variant-numeric:tabular-nums}.lap-list li{display:flex;justify-content:space-between;border-bottom:1px solid var(--border);padding:8px 0;font-size:14px}.record{padding:13px 0;border-bottom:1px solid var(--border)}.record strong{display:block;font-size:14px}.record .row{margin-top:9px}.record .delete-confirm{font-size:12px;color:#ffb1aa;margin-top:10px}dl{display:grid;grid-template-columns:1fr auto;gap:7px;font-size:12px;color:var(--muted)}dd{margin:0;color:#d4dfe7}.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);padding:12px 18px;background:#29423d;border:1px solid #659f8c;border-radius:10px;max-width:min(600px,92vw);box-shadow:0 8px 28px #0008;z-index:10}.toast.error{background:#442b2c;border-color:#c07c77}.camera-error{margin:0 20px;background:#4c2e2b;color:#ffd1c8;padding:12px;border-radius:8px}.empty{font-size:13px;color:var(--muted);padding:13px 0}footer{max-width:1800px;margin:0 auto;padding:0 22px 24px;font-size:12px;color:var(--muted)}.editing-lock{color:#ffd878}.selected-vertex{font-weight:600;color:#ffd878}.record-indicator{width:6px;height:6px;border-radius:50%;background:#ff8e84;display:inline-block;margin-right:5px}
+@media(min-width:721px){.stage{position:sticky;top:16px}}
+@media(max-width:950px){.workspace{grid-template-columns:minmax(0,1fr) 300px;padding:14px;gap:14px}.panel{padding:15px}}
+@media(max-width:720px){header{padding:12px 15px}.workspace{display:flex;flex-direction:column;padding:12px}.stage,.side{width:100%}.viewer{min-height:190px}.viewer img{max-height:60vh}.tabs{margin:2px 0 12px}.panel{padding:17px}.clock{font-size:44px}.editor-bar{padding:9px}.editor-bar button{padding:7px 9px;font-size:12px}.badge{font-size:11px}.header-status{gap:5px}.viewer-tools{padding:8px}.editor-bar .row{gap:5px}footer{padding:4px 15px 20px}.stage:fullscreen .editor-bar{max-height:38vh;overflow:auto}}
+</style>
+</head>
+<body>
+<header><div class="brand">RC <span>VISION</span></div><div class="header-status"><span class="badge" id="connection">Connecting</span><span class="badge" id="session-badge">Setup</span></div></header>
+<div class="camera-error" id="camera-error" role="alert" hidden></div>
+<main class="workspace">
+<section class="stage" id="stage" aria-label="Track camera">
+ <div class="viewer" id="viewer"><img id="stream" alt="Live view of the RC course" draggable="false"><svg id="geometry" role="img" aria-label="Track outlines and start/finish"></svg></div>
+ <div class="viewer-tools"><span id="view-status" class="hint">Waiting for the camera</span><button id="freeze" class="small ghost">Freeze frame</button><button id="fullscreen" class="small ghost">Fullscreen</button><a class="button small ghost" href="/snapshot" target="_blank" rel="noopener">Snapshot</a><button id="reconnect" class="small ghost">Reconnect</button></div>
+ <div class="editor-bar" id="editor-bar" hidden>
+  <div class="row"><span class="editor-title" id="editor-title">Edit track</span><span class="grow hint" id="edit-help"></span><button id="undo" class="small">Undo</button><button id="redo" class="small">Redo</button></div>
+  <div class="row"><button id="delete-point" class="small" disabled>Delete point</button><button id="redraw" class="small">Redraw shape</button><button id="delete-shape" class="small danger">Delete shape</button><span class="grow"></span><button id="cancel-edit" class="small ghost">Cancel</button><button id="save-edit" class="small primary">Save track</button></div>
+  <div id="edit-error" class="hint" role="status"></div>
+ </div>
+</section>
+<aside class="side">
+ <nav class="tabs" role="tablist" aria-label="Controls"><button role="tab" data-tab="track" aria-selected="true">Track</button><button role="tab" data-tab="race" aria-selected="false">Race</button><button role="tab" data-tab="device" aria-selected="false">Device</button><button role="tab" data-tab="recordings" aria-selected="false">Recordings</button></nav>
+ <section class="panel" id="panel-track" role="tabpanel">
+  <h1>Set up your track</h1><p class="muted">Detect the tape, fix any bad points, then save. Tracking stays quiet until you start a session.</p>
+  <div class="steps"><div class="step" id="step-detect">1 · Detect</div><div class="step" id="step-review">2 · Review</div><div class="step" id="step-race">3 · Race</div></div>
+  <div id="track-lock" class="notice warning" hidden>Track editing is locked while a session is running.<button id="stop-to-edit" class="small full">Stop session to edit</button></div>
+  <button id="detect" class="primary full">Detect blue tape</button><p id="scan-status" class="hint"></p>
+  <div class="shape-list" id="shape-list"></div>
+  <button id="edit-track" class="full">Edit track manually</button>
+  <div class="notice" id="track-guidance">Keep the whole course visible and the phone fixed. The strip across the lane is the start/finish.</div>
+  <button id="reload-track" class="full" hidden>Reload current track</button>
+  <div class="divider"></div><button id="go-race" class="primary full">Continue to race</button>
+ </section>
+ <section class="panel" id="panel-race" role="tabpanel" hidden>
+  <h1 id="race-title">Ready to race</h1><p id="race-help" class="muted">Start a session when the car is ready. The first circuit is practice.</p>
+  <div class="clock" id="clock">0.00 <small>s</small></div>
+  <div class="numbers"><div><strong id="laps">0</strong><span>Timed laps</span></div><div><strong id="last-lap">—</strong><span>Last</span></div><div><strong id="best-lap">—</strong><span>Best</span></div></div>
+  <button id="start" class="primary full">Start session</button><button id="stop" class="danger full" hidden>Stop session</button>
+  <div class="status-line" id="tracking-status">Tracking is in standby</div><div class="status-line" id="bounds-status">Bounds checks wait for the session</div>
+  <div class="notice" id="race-blocker" hidden></div>
+  <label class="switch">Spoken race cues<input type="checkbox" id="voice" checked></label><label class="switch">Out-of-bounds buzzer<input type="checkbox" id="buzzer" checked></label><button id="test-sound" class="small ghost">Test buzzer</button>
+  <details><summary>Lap results</summary><ol class="lap-list" id="lap-list"></ol><button id="reset-show" class="small danger">Reset results</button><div id="reset-confirm" class="notice warning" hidden>Clear the lap and incident counts? Saved debug recordings remain.<div class="row"><button id="reset" class="small danger">Reset results</button><button id="reset-cancel" class="small">Cancel</button></div></div></details>
+  <details><summary>Tracking help</summary><p class="hint">Keep parked vehicles still. A stopped car is released and picked up again when it moves.</p><button id="reacquire" class="small">Reacquire moving car</button><button id="manual-car" class="small">Select car region</button><button id="auto-car" class="small ghost">Use automatic selection</button></details>
+ </section>
+ <section class="panel" id="panel-device" role="tabpanel" hidden>
+  <h1>Camera &amp; device</h1><p class="hint" id="device-description">Loading settings…</p>
+  <div class="row"><button id="capture-toggle">Pause camera</button><button id="retry-camera" class="ghost">Retry camera</button></div>
+  <details open><summary>Camera view</summary><p class="hint">Changing lens, format or rotation clears the track. Stop the session first.</p>
+   <label class="field">Physical camera<select id="camera-select"></select></label><label class="field">Capture resolution &amp; rate<select id="capture-select"></select></label><button id="apply-camera" class="small">Apply camera</button>
+   <label class="field">View orientation<select id="orientation"><option value="automatic">Follow phone orientation</option><option value="landscapeRight">Landscape right</option><option value="landscapeLeft">Landscape left</option><option value="portrait">Portrait</option><option value="portraitUpsideDown">Portrait upside down</option></select></label><button id="apply-orientation" class="small">Apply orientation</button>
+  </details>
+  <details><summary>Exposure &amp; stability</summary><label class="field">Exposure compensation <span id="exposure-value">0 EV</span><input id="exposure" type="range" min="-2" max="2" step="0.1" value="0"></label><label class="switch">Lock exposure<input id="lock-exposure" type="checkbox"></label><label class="switch">Lock focus<input id="lock-focus" type="checkbox"></label><label class="switch">Lock white balance<input id="lock-wb" type="checkbox"></label><label class="switch">Stabilization<input id="stabilization" type="checkbox"></label><button id="apply-exposure" class="small">Apply exposure controls</button></details>
+  <details><summary>Stream quality</summary><label class="field">Maximum image edge<select id="stream-size"><option value="640">640 px</option><option value="1280">1280 px</option><option value="1920">1920 px</option></select></label><label class="field">Maximum frame rate<select id="stream-fps"><option>5</option><option>10</option><option>15</option><option>30</option><option>60</option></select></label><label class="field">JPEG quality <span id="quality-value">70%</span><input id="quality" type="range" min="0.1" max="1" step="0.05" value="0.7"></label><button id="apply-stream" class="small">Apply stream quality</button><button id="stream-toggle" class="small ghost">Pause stream</button><p class="hint">The control page stays connected when the camera or stream is paused. Thermal pressure can reduce the effective rate.</p></details>
+  <details><summary>Audio &amp; screen</summary><label class="field">App audio volume<input id="audio-volume" type="range" min="0" max="1" step="0.1" value="1"></label><button id="apply-audio" class="small">Apply volume</button><p class="hint">Uses the iPhone’s current speaker volume.</p><label class="switch">Dim the iPhone screen<input id="dim" type="checkbox"></label></details>
+  <details><summary>Diagnostics</summary><dl id="metrics"></dl><button id="refresh-device" class="small ghost">Refresh settings</button></details>
+ </section>
+ <section class="panel" id="panel-recordings" role="tabpanel" hidden>
+  <h1>Debug recordings</h1><p class="hint">Video and timestamped logs are stored on the phone. Files appear when a segment finishes.</p><p id="recording-status"></p><div class="row"><button id="record-toggle" class="primary">Stop &amp; save</button><button id="save-segment">Save segment now</button></div><p class="hint">Segments also save automatically every two minutes.</p><div class="row"><p class="hint">When armed, saves during sessions, recent setup activity or motion. Idle footage is not saved.</p>
+  <button id="delete-all-show" class="danger full">Delete all saved videos & logs</button><div id="delete-all-confirm" class="notice warning" hidden>Permanently delete every saved video and log? The active segment is kept.<div class="row"><button id="delete-all" class="danger">Delete all saved</button><button id="delete-all-cancel">Keep files</button></div></div>
+  <button id="refresh-recordings" class="small ghost">Refresh saved files</button></div><div id="recordings"></div>
+ </section>
+</aside>
+</main>
+<footer>Keep RC Vision open on the tripod iPhone. Setup, racing, camera controls and recording are available here. Bounds incidents are logged; time penalties are not enabled.</footer>
+<div id="toast" class="toast" role="status" hidden></div>
 <script>
-const $=id=>document.getElementById(id);let raceState=null,raceReceived=performance.now(),selectionMode=null,dragStart=null;let reconnectTimer,lastSeen=Date.now(),lastTimestamp=null,failures=0,streamStarted=Date.now();
-function reconnect(){clearTimeout(reconnectTimer);$('stream').src='/stream?t='+Date.now();$('state').textContent='Connecting';lastSeen=Date.now();streamStarted=Date.now()}
-$('stream').onerror=()=>{ $('state').textContent='Reconnecting';clearTimeout(reconnectTimer);reconnectTimer=setTimeout(reconnect,2000)};
-$('retry').onclick=reconnect;$('fullscreen').onclick=()=>{const v=$('viewer');if(v.requestFullscreen)v.requestFullscreen().catch(()=>{$('message').textContent='Fullscreen unavailable in this browser.'});else $('message').textContent='Fullscreen unavailable in this browser.'};
-async function poll(){try{const r=await fetch('/api/status',{cache:'no-store',signal:AbortSignal.timeout(4000)});if(!r.ok)throw Error();const s=await r.json(),m=s.metrics||{};raceState=s.race||null;raceReceived=performance.now();updateRace();failures=0;$('state').textContent=s.cameraRunning?'Live':'Camera paused';if(!selectionMode)$('message').textContent=s.cameraError||'';$('camera').textContent=s.cameraDescription||'Configure on iPhone';
-const entries=[['Capture',m.captureFPS,' fps'],['Stream',m.streamFPS,' fps'],['Tracking',m.trackingFPS,' fps'],['Tracking time',m.trackingMS,' ms'],['Processing',m.processingMS,' ms'],['JPEG encode',m.encodingMS,' ms'],['Dropped',m.droppedFrames,''],['Clients',m.clients,''],['Network',(m.bytesPerSecond||0)/1024,' KiB/s'],['Memory',m.memoryMB,' MB'],['CPU',m.cpuPercent,' %'],['Battery',s.batteryPercent,' %'],['Charging',s.charging?'Yes':'No',''],['Thermal',s.thermalState,''],['Uptime',m.uptimeSeconds,' s']];$('metrics').replaceChildren();for(const [label,value,unit]of entries){const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=label;dd.textContent=value==null?'—':(typeof value==='number'?value.toFixed(1):value)+unit;$('metrics').append(dt,dd)}
-if(s.lastFrameTimestamp!==lastTimestamp){lastTimestamp=s.lastFrameTimestamp;lastSeen=Date.now()}if(s.cameraRunning&&(Date.now()-lastSeen>10000||Date.now()-streamStarted>60000))reconnect();
-}catch(e){$('state').textContent='Disconnected';if(++failures%3===0)reconnect()}finally{setTimeout(poll,500)}}
-function formatTime(value){return Number.isFinite(value)?value.toFixed(2)+' s':'—'}
-function updateRace(){
- const lap=raceState?.lap;if(!lap)return;
- $('lap-count').textContent=lap.completedLaps;
- $('lap-state').textContent=lap.message;
- $('lap-times').textContent='Last: '+formatTime(lap.lastLapSeconds)+' · Best: '+formatTime(lap.bestLapSeconds);
- $('tracking-state').textContent='Tracking: '+(raceState.car?.state==='waitingForLine'?'Set start/finish line':raceState.car?.state||'off')+(raceState.car?.state==='tracking'&&!raceState.fresh?' · waiting for frames':'');
- const tape=raceState.tape;if(tape){$('tape-state').textContent=tape.message;$('detect-tape').disabled=tape.status==='scanning';for(const id of ['use-tape','discard-tape','edit-tape-outer','edit-tape-inner','edit-tape-line'])$(id).hidden=!tape.proposal}
- const bounds=raceState.boundary; if(bounds){$('buzzer').textContent='Buzzer: '+(bounds.buzzerEnabled?'on':'off')+' (iPhone)';$('bounds-state').textContent='Bounds: '+(!bounds.outer?'Set track outline':!raceState.fresh||bounds.isOutside==null?'Waiting for car':bounds.isOutside?'OUT OF BOUNDS':'On track')+' · '+bounds.totalIncidents+' incidents · no penalties';$('bounds-state').style.color=raceState.fresh&&bounds.isOutside?'#ff7979':''}
- $('voice').textContent='Voice: '+(lap.voiceEnabled?'on':'off')+' (iPhone)';
+'use strict';
+const $=id=>document.getElementById(id), clone=x=>structuredClone(x), svgNS='http://www.w3.org/2000/svg';
+const parts=[['outer','Outer boundary','var(--outer)'],['infield','Infield','var(--inner)'],['startFinish','Start / finish','var(--gate)']];
+let state=null,status=null,settings=null,capabilities=null,online=false,tab='track',received=performance.now(),pending=0,editor=null,awaitingScan=null,restored=false;
+let frozen=false,frozenURL=null,streamStarted=0,lastFrame=null,lastProgress=Date.now(),reconnectTimer=null,toastTimer=null,lastShapes='',lastDrawing='',lastMetrics='';
+function text(id,value){const el=$(id);if(el.textContent!==String(value))el.textContent=String(value)}
+function notice(message,error=false){text('toast',message);$('toast').classList.toggle('error',error);$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,error?10000:5000)}
+function disabled(id,value){$(id).disabled=!!value||pending>0}
+function activeCourse(){return {outer:state?.boundary?.outer||null,infield:state?.boundary?.exclusions?.[0]||null,startFinish:state?.lap?.line||null}}
+function draftCourse(){return editor?.kind==='track'&&!state?.session?.active?editor.course:activeCourse()}
+async function getJSON(path){const response=await fetch(path,{cache:'no-store',signal:AbortSignal.timeout(6000)});if(!response.ok)throw Error(await response.text());return response.json()}
+async function post(path,payload){
+ pending++;syncUI();
+ try{const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(10000)});if(!response.ok)throw Error(await response.text());return await response.json()}
+ finally{pending--;syncUI()}
 }
-function tick(){
- const lap=raceState?.lap;
- if(lap){const age=Math.min(1,(performance.now()-raceReceived)/1000);$('lap-clock').textContent=formatTime((raceState.elapsedSeconds||0)+(lap.running&&raceState.fresh?age:0))}
- requestAnimationFrame(tick);
+const command=payload=>post('/api/tracking',payload),control=payload=>post('/api/control',payload);
+function action(id,fn){$(id).onclick=async()=>{try{await fn()}catch(error){notice(error.message,true)}}}
+function connect(){if(frozen)return;clearTimeout(reconnectTimer);$('stream').src='/stream?t='+Date.now();streamStarted=Date.now();lastProgress=Date.now()}
+$('stream').onerror=()=>{if(!frozen){clearTimeout(reconnectTimer);reconnectTimer=setTimeout(connect,2000)}};
+$('stream').onload=draw;
+action('reconnect',async()=>{if(frozen)thaw();else connect();await refresh()});
+action('fullscreen',async()=>{if(document.fullscreenElement)await document.exitFullscreen();else await $('stage').requestFullscreen()});
+function thaw(){frozen=false;if(frozenURL){URL.revokeObjectURL(frozenURL);frozenURL=null}text('freeze','Freeze frame');connect()}
+action('freeze',async()=>{if(frozen){thaw();return}const response=await fetch('/snapshot',{cache:'no-store',signal:AbortSignal.timeout(6000)});if(!response.ok)throw Error('No camera frame available');frozenURL=URL.createObjectURL(await response.blob());frozen=true;$('stream').src=frozenURL;text('freeze','Back to live')});
+function setTab(value){tab=value;document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.tab===tab)));for(const name of ['track','race','device','recordings'])$('panel-'+name).hidden=name!==tab;if(tab==='device')loadDevice().catch(e=>notice(e.message,true));if(tab==='recordings')loadRecordings().catch(e=>notice(e.message,true));syncUI()}
+document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>setTab(b.dataset.tab));
+async function refresh(){
+ try{
+  const s=await getJSON('/api/status'),previousRevision=state?.courseRevision,cameraChanged=status&&status.cameraDescription!==s.cameraDescription;status=s;state=s.race;
+  if(previousRevision&&previousRevision!==state?.courseRevision){if(frozen)thaw();if(editor?.kind==='car'){endEdit();notice('Camera or track changed. Draw the car region again.')}}
+  if(cameraChanged&&tab==='device')loadDevice().catch(e=>notice(e.message,true));received=performance.now();online=true;
+  if(s.lastFrameTimestamp!==lastFrame){lastFrame=s.lastFrameTimestamp;lastProgress=Date.now()}
+  if(!frozen&&s.cameraRunning&&settings?.streamingEnabled!==false&&(Date.now()-lastProgress>10000||Date.now()-streamStarted>60000))connect();
+  text('camera-error',s.cameraError||'');$('camera-error').hidden=!s.cameraError;
+  if(!restored&&state){restored=true;try{const saved=JSON.parse(sessionStorage.getItem('rcvision.courseDraft'));if(saved&&saved.base===state.courseRevision){editor={...saved,history:[],redo:[],selected:null,gesture:null};notice('Your unsaved track draft was restored.')}else sessionStorage.removeItem('rcvision.courseDraft')}catch{}}
+  if(awaitingScan&&state?.tape?.status==='ready'&&state.tape.proposal){
+   const request=awaitingScan;awaitingScan=null;
+   if(request.base!==state.courseRevision)notice('Camera or track changed during detection. Detect again.',true);
+   else{const p=state.tape.proposal;openTrack({outer:p.outer||null,infield:p.infield||null,startFinish:p.startFinish||null},request.base);notice('Detection is a draft. Delete bad points or shapes, then Save track.')}
+  }else if(awaitingScan&&state?.tape?.status==='failed'){awaitingScan=null;notice(state.tape.message,true)}
+  if(awaitingScan&&Date.now()-awaitingScan.time>15000){awaitingScan=null;notice('Detection did not finish. Keep the camera live and try again.',true)}
+  syncUI();draw();renderMetrics();
+ }catch(error){online=false;syncUI()}
 }
-async function command(payload){
- try{const response=await fetch('/api/tracking',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(4000)});if(!response.ok)throw Error(await response.text());return true}
- catch(error){$('message').textContent='Tracking command failed: '+error.message;return false}
-}
-let draft=null,original=null,handle=-1;
-function lineMode(){return selectionMode==='line'||selectionMode==='detectedLine'}
-function polygonMode(){return selectionMode==='boundary'||selectionMode==='infield'||selectionMode==='detectedBoundary'||selectionMode==='detectedInfield'}
-function polygonValid(points){
- if(!points||points.length<3||points.length>32)return false;
- const cross=(a,b,c)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);let area=0;
- for(let i=0;i<points.length;i++){
-  const a=points[i],b=points[(i+1)%points.length];if(Math.hypot(a.x-b.x,a.y-b.y)<0.003)return false;area+=a.x*b.y-b.x*a.y;
-  for(let j=i+2;j<points.length;j++){if(i===0&&j===points.length-1)continue;const c=points[j],d=points[(j+1)%points.length];
-   if(Math.max(Math.min(a.x,b.x),Math.min(c.x,d.x))<=Math.min(Math.max(a.x,b.x),Math.max(c.x,d.x))+1e-10&&Math.max(Math.min(a.y,b.y),Math.min(c.y,d.y))<=Math.min(Math.max(a.y,b.y),Math.max(c.y,d.y))+1e-10&&cross(a,b,c)*cross(a,b,d)<=1e-14&&cross(c,d,a)*cross(c,d,b)<=1e-14)return false;
-  }
+async function poll(){await refresh();setTimeout(poll,500)}
+function syncUI(){
+ if(!$('connection'))return;
+ const active=!!state?.session?.active,scanning=!!awaitingScan||state?.tape?.status==='scanning',course=activeCourse(),hasGate=!!course.startFinish,stale=editor?.kind==='track'&&editor.base!==state?.courseRevision;
+ text('connection',!online?'Disconnected':status?.cameraRunning?'Camera live':'Camera paused');$('connection').classList.toggle('live',online&&status?.cameraRunning);
+ text('session-badge',!active?'Setup':({practice:'Practice',staging:'Stop before line',countdown:'Countdown',armed:'Go',timed:'Timed laps'})[state.session.phase]||'Session ready');
+ text('view-status',frozen?'Frozen frame':!online?'Waiting for connection':settings?.streamingEnabled===false?'Stream paused':status?.cameraRunning?'Live course view':'Camera paused');
+ $('track-lock').hidden=!active;disabled('detect',!online||active||scanning||!!editor);text('detect',awaitingScan?'Detecting tape…':state?.tape?.proposal?'Review detected track':'Detect blue tape');
+ text('scan-status',awaitingScan?'Looking for the boundaries and cross-track start/finish.':editor?.kind==='track'?'Reviewing an unsaved draft':state?.tape?.status==='failed'?state.tape.message:'');
+ disabled('edit-track',!online||active||scanning||!!editor);text('edit-track',hasGate||course.outer?'Edit saved track':'Draw track manually');disabled('go-race',!online||!hasGate||!!editor||!!state?.tape?.proposal);
+ $('step-detect').classList.toggle('done',!!course.outer||!!editor);$('step-review').classList.toggle('done',hasGate&&!editor);$('step-race').classList.toggle('done',active);
+ $('reload-track').hidden=!stale;
+ text('track-guidance',stale?'The camera or track changed elsewhere. Reload before saving.':editor?.kind==='track'&&!editor.course.startFinish?'Start/finish is not set. Select it below, then drag across the lane to draw and adjust the gate.':editor?.kind==='track'?'Choose a shape below. Click a point to move or delete it; click an edge to add a point. Deleting a point joins its neighbors.':hasGate?'Track saved. Continue to Race, then Start session.':'Detect the blue tape or draw manually. Only the start/finish is required for timing.');
+ $('track-guidance').classList.toggle('warning',!!stale);
+ const courseForList=draftCourse(),selected=editor?.part;
+ const key=JSON.stringify([courseForList,selected,!!editor,active,online,scanning]);
+ if(key!==lastShapes){lastShapes=key;$('shape-list').replaceChildren();for(const [part,label,color]of parts){const b=document.createElement('button');b.className='shape';b.setAttribute('aria-selected',String(selected===part));b.disabled=active||!online||scanning;const dot=document.createElement('span');dot.className='dot';dot.style.background=color;const title=document.createElement('span');title.textContent=label;const summary=document.createElement('span');summary.className='summary';summary.textContent=courseForList[part]?(part==='startFinish'?'Line':courseForList[part].points.length+' points'):'Not set';b.append(dot,title,summary);b.onclick=()=>{if(editor?.kind==='car'){notice('Save or cancel the car region first.',true);return}if(!editor)openTrack(activeCourse(),state.courseRevision);editor.part=part;editor.selected=null;editor.tool=editor.course[part]?'edit':'draw';saveLocal();syncUI();draw()};$('shape-list').append(b)}}
+ $('start').hidden=active;$('stop').hidden=!active;disabled('start',!online||!hasGate||!!editor||!!state?.tape?.proposal||!status?.cameraRunning);disabled('stop',!online);
+ text('race-title',!active?'Ready to race':state.session.phase==='countdown'?'Countdown · '+(state.lap.countdown||''):state.session.phase==='staging'?'Hold still before the line':state.session.phase==='armed'?'Go — cross the line':state.session.phase==='practice'?'Practice lap':state.session.phase==='timed'?'Timed lap '+(state.lap.completedLaps+1):'Waiting for the first crossing');
+ text('race-help',!active?'Start a session to begin tracking. The first circuit is practice.':state.session.phase==='waiting'?'Cross the line to begin practice. Return and stop just before it for the countdown.':['practice','staging'].includes(state.session.phase)?'Stop before the line on your return. Extra practice passes stay untimed.':state.session.phase==='countdown'?'Hold still. The iPhone announces 3, 2, 1 and plays a start tone.':state.session.phase==='armed'?'Cross forward after the tone to start timed lap 1.':'Lap times use the camera clock.');
+ text('laps',state?.lap?.completedLaps||0);text('last-lap',seconds(state?.lap?.lastLapSeconds));text('best-lap',seconds(state?.lap?.bestLapSeconds));
+ const car=state?.car;const tracking=!active?'Tracking is in standby':!state.fresh?'Waiting for fresh camera frames':car?.box?'Moving vehicle tracked':'Looking for the moving vehicle';text('tracking-status',tracking);
+ text('bounds-status',!active?'Bounds checks wait for the session':!course.outer?'Bounds checks are off — no outer boundary':state?.boundary?.isOutside===true&&state.fresh?'OUT OF BOUNDS · '+state.boundary.totalIncidents+' incidents':(state?.boundary?.totalIncidents||0)+' bounds incidents · no time penalties');$('bounds-status').classList.toggle('out',active&&state?.boundary?.isOutside===true&&state.fresh);
+ const blocker=!hasGate?'Save a start/finish line in Track before starting.':editor?'Finish or cancel the current edit before starting.':state?.tape?.proposal?'Finish reviewing the detected track in Track.':!status?.cameraRunning?'Resume the camera in Device before starting.':'';text('race-blocker',blocker);$('race-blocker').hidden=!blocker||active;
+ if(state){$('voice').checked=state.lap.voiceEnabled;$('buzzer').checked=state.boundary.buzzerEnabled}
+ disabled('reset-show',active||!online);disabled('reset',active||!online);
+ const rows=(state?.lap?.recentLaps||[]).slice().reverse();if($('lap-list').dataset.key!==JSON.stringify(rows)){$('lap-list').dataset.key=JSON.stringify(rows);$('lap-list').replaceChildren();for(const lap of rows){const li=document.createElement('li'),a=document.createElement('span'),b=document.createElement('span');a.textContent='Lap '+lap.number;b.textContent=seconds(lap.seconds);li.append(a,b);$('lap-list').append(li)}if(!rows.length){const li=document.createElement('li');li.textContent='No timed laps yet';$('lap-list').append(li)}}
+ text('capture-toggle',settings?.captureEnabled===false?'Resume camera':'Pause camera');text('stream-toggle',settings?.streamingEnabled===false?'Resume stream':'Pause stream');disabled('apply-camera',active||!capabilities?.cameras?.length||!online);disabled('apply-orientation',active||!online);
+ $('editor-bar').hidden=!editor;const locked=!!editor&&(pending>0||(editor.kind==='track'&&(active||stale)));$('viewer').classList.toggle('editing',!!editor&&!locked);
+ if(editor){
+  const label=editor.kind==='car'?'Car region':parts.find(p=>p[0]===editor.part)?.[1]||'Track';text('editor-title',label);
+  text('edit-help',locked?(active?'Stop the session to edit.':'Track changed — reload before saving.'):editor.selected!=null&&editor.kind==='track'&&editor.part!=='startFinish'&&editor.selected<(editor.course[editor.part]?.points.length||0)?'Point '+(editor.selected+1)+' selected · arrows nudge · Delete removes it':editor.tool==='draw'?(editor.part==='startFinish'||editor.kind==='car'?'Drag to draw, then adjust the handles.':'Click points in order around the boundary.'):editor.kind==='car'||editor.part==='startFinish'?'Drag an endpoint/corner or the center to adjust.':'Drag points; click an edge to insert a point.');
+  const error=editor.kind==='track'?courseError(editor.course):boxError(editor.box);text('edit-error',locked?'':error||'Unsaved changes. Saving track geometry resets lap results; tracking stays in standby.');
+  disabled('save-edit',locked||!!error||!online);text('save-edit',editor.kind==='car'?'Save car region':'Save track');disabled('undo',locked||!editor.history.length);disabled('redo',locked||!editor.redo.length);disabled('delete-shape',locked);disabled('redraw',locked);
+  $('delete-point').hidden=editor.kind!=='track'||editor.part==='startFinish';disabled('delete-point',locked||editor.kind!=='track'||editor.part==='startFinish'||editor.selected==null||editor.selected>=(editor.course[editor.part]?.points.length||0));
  }
- return Math.abs(area)/2>=0.0005;
 }
-function selectMode(mode){
- selectionMode=mode;dragStart=null;draft=mode==='detectedLine'?structuredClone(raceState?.tape?.proposal?.startFinish||null):mode==='detectedBoundary'?structuredClone(raceState?.tape?.proposal?.outer||{points:[]}):mode==='detectedInfield'?structuredClone(raceState?.tape?.proposal?.infield||{points:[]}):mode==='boundary'?structuredClone(raceState?.boundary?.outer||{points:[]}):mode==='infield'?structuredClone(raceState?.boundary?.exclusions?.[0]||{points:[]}):mode==='line'?structuredClone(raceState?.lap?.line||null):mode==='car'?structuredClone(raceState?.car?.box||null):null;
- $('viewer').classList.toggle('selecting',!!mode);$('stream').style.touchAction=mode?'none':'';
- $('undo-point').hidden=!polygonMode();$('cancel-selection').hidden=!mode;$('apply-selection').hidden=!mode;
- $('message').textContent=polygonMode()?'Tap 3–32 points around the outline in order, avoiding crossed edges. Drag vertices or center to adjust, then Apply.':mode?'Draw, then drag endpoints/corners or the center handle to adjust. Apply when ready. Click outside the handles to redraw.':'';drawDraft();
+function seconds(value){return Number.isFinite(value)?value.toFixed(2)+' s':'—'}
+function tick(){const lap=state?.lap;if(lap){const age=lap.running&&state.fresh?Math.min(1,(performance.now()-received)/1000):0;text('clock',(lap.elapsedSeconds+age).toFixed(2)+' s')}requestAnimationFrame(tick)}
+function snapshotEdit(){return editor.kind==='track'?clone(editor.course):clone(editor.box)}
+function restoreEdit(value){if(editor.kind==='track')editor.course=clone(value);else editor.box=clone(value);editor.selected=null;saveLocal();syncUI();draw()}
+function remember(before=snapshotEdit()){editor.history.push(clone(before));if(editor.history.length>50)editor.history.shift();editor.redo=[]}
+function saveLocal(){try{if(editor?.kind==='track')sessionStorage.setItem('rcvision.courseDraft',JSON.stringify({kind:'track',course:editor.course,part:editor.part,tool:editor.tool,base:editor.base}));else sessionStorage.removeItem('rcvision.courseDraft')}catch{}}
+function openTrack(course,base){editor={kind:'track',course:clone(course),base,part:course.startFinish?'startFinish':'outer',tool:'edit',selected:null,history:[],redo:[],gesture:null};if(!editor.course[editor.part])editor.tool='draw';setTab('track');saveLocal();syncUI();draw()}
+function endEdit(){editor=null;try{sessionStorage.removeItem('rcvision.courseDraft')}catch{}lastShapes='';syncUI();draw()}
+action('detect',async()=>{if(!editor&&state?.tape?.proposal){const p=state.tape.proposal;openTrack({outer:p.outer||null,infield:p.infield||null,startFinish:p.startFinish||null},state.courseRevision);return}if(editor)throw Error('Save or cancel the current edit first.');awaitingScan={base:state.courseRevision,time:Date.now()};try{await command({action:'detectTape'});await refresh()}catch(e){awaitingScan=null;throw e}});
+action('edit-track',async()=>openTrack(activeCourse(),state.courseRevision));
+action('reload-track',async()=>{if(editor){endEdit();openTrack(activeCourse(),state.courseRevision)}});
+action('go-race',async()=>setTab('race'));
+action('stop-to-edit',async()=>{await command({action:'stop'});await refresh();setTab('track')});
+action('start',async()=>{if(frozen)thaw();await command({action:'start'});await refresh();setTab('race')});
+action('stop',async()=>{await command({action:'stop'});await refresh()});
+action('voice',async()=>{try{await command({action:'voice',enabled:$('voice').checked})}finally{await refresh()}});
+action('buzzer',async()=>{try{await command({action:'buzzer',enabled:$('buzzer').checked})}finally{await refresh()}});
+action('test-sound',async()=>{await command({action:'testBuzzer'});notice('Test buzzer played on the iPhone.')});
+action('reacquire',async()=>{if(!state?.session?.active)throw Error('Start a session before reacquiring.');await command({action:'auto'});await refresh()});
+action('auto-car',async()=>{await command({action:'auto'});await refresh();notice('Automatic moving-car selection enabled.')});
+action('manual-car',async()=>{if(awaitingScan||state?.tape?.status==='scanning')throw Error('Wait for tape detection to finish.');if(editor)throw Error('Save or cancel the current edit first.');editor={kind:'car',box:clone(state?.manualSeedBox||state?.car?.box||null),tool:'draw',selected:null,history:[],redo:[],gesture:null};syncUI();draw();notice('Draw a car region. It will still need movement to acquire.')});
+$('reset-show').onclick=()=>$('reset-confirm').hidden=false;$('reset-cancel').onclick=()=>$('reset-confirm').hidden=true;
+action('reset',async()=>{await command({action:'reset'});$('reset-confirm').hidden=true;await refresh()});
+action('cancel-edit',async()=>{if(!editor)return;endEdit();if(state?.tape?.proposal)await command({action:'cancelTape'});await refresh()});
+action('save-edit',async()=>{
+ if(!editor)return;
+ if(editor.kind==='track'){const error=courseError(editor.course);if(error)throw Error(error);await command({action:'course',course:editor.course,revision:editor.base})}
+ else{const error=boxError(editor.box);if(error)throw Error(error);await command({action:'select',box:editor.box})}
+ endEdit();if(frozen)thaw();await refresh();notice('Saved. Start a session when ready.');
+});
+$('undo').onclick=()=>{if(!editor?.history.length)return;editor.redo.push(snapshotEdit());restoreEdit(editor.history.pop())};$('redo').onclick=()=>{if(!editor?.redo.length)return;editor.history.push(snapshotEdit());restoreEdit(editor.redo.pop())};
+$('delete-shape').onclick=()=>{if(!editor)return;remember();if(editor.kind==='car')editor.box=null;else editor.course[editor.part]=null;editor.selected=null;editor.tool='draw';saveLocal();syncUI();draw()};
+$('redraw').onclick=()=>{if(!editor)return;remember();if(editor.kind==='car')editor.box=null;else editor.course[editor.part]=editor.part==='startFinish'?null:{points:[]};editor.selected=null;editor.tool='draw';saveLocal();syncUI();draw()};
+function deletePoint(){if(!editor||editor.kind!=='track'||editor.part==='startFinish'||editor.selected==null)return;const ps=editor.course[editor.part]?.points;if(!ps||editor.selected>=ps.length)return;remember();ps.splice(editor.selected,1);editor.selected=null;saveLocal();syncUI();draw()}
+$('delete-point').onclick=deletePoint;
+function polygonError(p){
+ if(!p)return '';const ps=p.points;if(!ps||ps.length<3)return 'Add at least three points to close the boundary.';if(ps.length>32)return 'Use at most 32 points.';
+ const cross=(a,b,c)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);let area=0;
+ for(let i=0;i<ps.length;i++){const a=ps[i],b=ps[(i+1)%ps.length];if(Math.hypot(a.x-b.x,a.y-b.y)<.003)return 'Two points are too close. Move or delete one.';area+=a.x*b.y-b.x*a.y;for(let j=i+2;j<ps.length;j++){if(i===0&&j===ps.length-1)continue;const c=ps[j],d=ps[(j+1)%ps.length];if(Math.max(Math.min(a.x,b.x),Math.min(c.x,d.x))<=Math.min(Math.max(a.x,b.x),Math.max(c.x,d.x))+1e-10&&Math.max(Math.min(a.y,b.y),Math.min(c.y,d.y))<=Math.min(Math.max(a.y,b.y),Math.max(c.y,d.y))+1e-10&&cross(a,b,c)*cross(a,b,d)<=1e-14&&cross(c,d,a)*cross(c,d,b)<=1e-14)return 'Boundary edges cross. Move or delete the bad point.'}}
+ return Math.abs(area)/2<.0005?'The boundary is too small.':'';
 }
-$('auto-car').onclick=async()=>{if(await command({action:'auto'}))selectMode(null)};
-$('select-car').onclick=()=>selectMode('car');$('set-line').onclick=()=>selectMode('line');$('cancel-selection').onclick=()=>selectMode(null);
-$('detect-tape').onclick=async()=>{if(await command({action:'detectTape'}))selectMode(null)};
-$('use-tape').onclick=async()=>{if(await command({action:'applyTape'}))selectMode(null)};
-$('discard-tape').onclick=async()=>{if(await command({action:'cancelTape'}))selectMode(null)};
-$('edit-tape-outer').onclick=()=>selectMode('detectedBoundary');$('edit-tape-inner').onclick=()=>selectMode('detectedInfield');$('edit-tape-line').onclick=()=>selectMode('detectedLine');
-$('set-boundary').onclick=()=>selectMode('boundary');$('set-infield').onclick=()=>selectMode('infield');
-$('clear-boundary').onclick=async()=>{if(await command({action:'clearBoundary'}))selectMode(null)};
-$('clear-infield').onclick=async()=>{if(await command({action:'clearInfield'}))selectMode(null)};
-$('undo-point').onclick=()=>{if(polygonMode()&&draft?.points?.length){draft.points.pop();drawDraft()}};
-$('buzzer').onclick=()=>command({action:'buzzer',enabled:!(raceState?.boundary?.buzzerEnabled??true)});
-$('test-buzzer').onclick=()=>command({action:'testBuzzer'});
-$('apply-selection').onclick=async()=>{if(!validDraft())return;if(await command(polygonMode()?{action:selectionMode==='detectedBoundary'?'tapeBoundary':selectionMode==='detectedInfield'?'tapeInfield':selectionMode,polygon:draft}:lineMode()?{action:selectionMode==='detectedLine'?'tapeLine':'line',line:draft}:{action:'select',box:draft}))selectMode(null)};
-$('reset-laps').onclick=()=>command({action:'reset'});
-$('stop-tracking').onclick=async()=>{if(await command({action:'stop'}))selectMode(null)};
-$('voice').onclick=()=>command({action:'voice',enabled:!(raceState?.lap?.voiceEnabled??true)});
-function videoRect(){const r=$('stream').getBoundingClientRect(),image=$('stream'),scale=Math.min(r.width/image.naturalWidth,r.height/image.naturalHeight);return {x:r.x+(r.width-image.naturalWidth*scale)/2,y:r.y+(r.height-image.naturalHeight*scale)/2,width:image.naturalWidth*scale,height:image.naturalHeight*scale}}
-function point(event,clamp=false){const r=videoRect();if(!r.width||!r.height)return null;let x=(event.clientX-r.x)/r.width,y=(event.clientY-r.y)/r.height;if(!clamp&&(x<0||x>1||y<0||y>1))return null;return {x:Math.max(0,Math.min(1,x)),y:Math.max(0,Math.min(1,y))}}
-function handles(d=draft){if(!d)return [];if(polygonMode()){const ps=d.points||[];return ps.length<3?ps:[...ps,{x:ps.reduce((s,p)=>s+p.x,0)/ps.length,y:ps.reduce((s,p)=>s+p.y,0)/ps.length}]}return lineMode()?[d.a,d.b,{x:(d.a.x+d.b.x)/2,y:(d.a.y+d.b.y)/2}]:[{x:d.x,y:d.y},{x:d.x+d.width,y:d.y},{x:d.x+d.width,y:d.y+d.height},{x:d.x,y:d.y+d.height},{x:d.x+d.width/2,y:d.y+d.height/2}]}
-function validDraft(){if(!draft)return false;if(polygonMode())return polygonValid(draft.points);if(lineMode())return Math.hypot(draft.a.x-draft.b.x,draft.a.y-draft.b.y)>=0.03;return draft.width>=0.005&&draft.height>=0.005&&draft.width<=0.8&&draft.height<=0.8}
-function drawDraft(){
- const svg=$('draft'),r=videoRect(),v=$('viewer').getBoundingClientRect();svg.replaceChildren();$('apply-selection').disabled=!validDraft();
- if(!selectionMode||!draft||!r.width)return;
- Object.assign(svg.style,{left:(r.x-v.x)+'px',top:(r.y-v.y)+'px',width:r.width+'px',height:r.height+'px'});
- svg.setAttribute('viewBox','0 0 '+r.width+' '+r.height);
- const shape=document.createElementNS('http://www.w3.org/2000/svg',polygonMode()?'polygon':lineMode()?'line':'rect');
- const attrs=polygonMode()?{points:draft.points.map(p=>p.x*r.width+','+p.y*r.height).join(' ')}:lineMode()?{x1:draft.a.x*r.width,y1:draft.a.y*r.height,x2:draft.b.x*r.width,y2:draft.b.y*r.height}:{x:draft.x*r.width,y:draft.y*r.height,width:draft.width*r.width,height:draft.height*r.height};
- for(const [k,value]of Object.entries({...attrs,stroke:'#69e8ff','stroke-width':2,fill:'none'}))shape.setAttribute(k,value);svg.append(shape);
- for(const p of handles()){const c=document.createElementNS('http://www.w3.org/2000/svg','circle');for(const [k,value]of Object.entries({cx:p.x*r.width,cy:p.y*r.height,r:8,fill:'#10222f',stroke:'#69e8ff','stroke-width':2}))c.setAttribute(k,value);svg.append(c)}
+function courseError(c){if(c.infield&&!c.outer)return 'Redraw the outer boundary, or delete the infield before saving.';for(const p of [c.outer,c.infield]){const error=polygonError(p);if(error)return error}return c.startFinish&&Math.hypot(c.startFinish.a.x-c.startFinish.b.x,c.startFinish.a.y-c.startFinish.b.y)<.03?'The start/finish line is too short.':''}
+function boxError(b){return !b?'Draw a car region first.':b.width<.005||b.height<.005||b.width>.8||b.height>.8?'Resize the car region; it is too small or too large.':''}
+function videoRect(){const image=$('stream'),r=image.getBoundingClientRect(),scale=Math.min(r.width/image.naturalWidth,r.height/image.naturalHeight);return{x:r.x+(r.width-image.naturalWidth*scale)/2,y:r.y+(r.height-image.naturalHeight*scale)/2,width:image.naturalWidth*scale,height:image.naturalHeight*scale}}
+function point(event,clamp=false){const r=videoRect();if(!r.width||!r.height)return null;let x=(event.clientX-r.x)/r.width,y=(event.clientY-r.y)/r.height;if(!clamp&&(x<0||x>1||y<0||y>1))return null;return{x:Math.max(0,Math.min(1,x)),y:Math.max(0,Math.min(1,y))}}
+function average(ps){return{x:ps.reduce((s,p)=>s+p.x,0)/ps.length,y:ps.reduce((s,p)=>s+p.y,0)/ps.length}}
+function editHandles(){if(!editor)return [];if(editor.kind==='car'){const b=editor.box;return b?[{x:b.x,y:b.y},{x:b.x+b.width,y:b.y},{x:b.x+b.width,y:b.y+b.height},{x:b.x,y:b.y+b.height},{x:b.x+b.width/2,y:b.y+b.height/2}]:[]}const shape=editor.course[editor.part];if(!shape)return [];return editor.part==='startFinish'?[shape.a,shape.b,average([shape.a,shape.b])]:[...shape.points,...(shape.points.length>=3?[average(shape.points)]:[])]}
+function svgNode(tag,attrs){const el=document.createElementNS(svgNS,tag);for(const [k,v]of Object.entries(attrs))el.setAttribute(k,String(v));return el}
+function draw(){
+ const svg=$('geometry'),r=videoRect(),v=$('viewer').getBoundingClientRect();if(!Number.isFinite(r.width)||!r.width)return;
+ const key=JSON.stringify([draftCourse(),editor?.kind,editor?.part,editor?.box,editor?.selected,state?.session?.active,r.x-v.x,r.y-v.y,r.width,r.height]);if(key===lastDrawing)return;lastDrawing=key;svg.replaceChildren();
+ Object.assign(svg.style,{left:(r.x-v.x)+'px',top:(r.y-v.y)+'px',width:r.width+'px',height:r.height+'px'});svg.setAttribute('viewBox',`0 0 ${r.width} ${r.height}`);
+ const c=draftCourse();for(const [part,label,color]of parts){const shape=c[part];if(!shape)continue;const editing=editor?.kind==='track'&&!state?.session?.active,selected=editing&&editor.part===part;let el;if(part==='startFinish')el=svgNode('line',{x1:shape.a.x*r.width,y1:shape.a.y*r.height,x2:shape.b.x*r.width,y2:shape.b.y*r.height});else el=svgNode(shape.points.length>=3?'polygon':'polyline',{points:shape.points.map(p=>`${p.x*r.width},${p.y*r.height}`).join(' ')});for(const [k,val]of Object.entries({stroke:selected?'#fff':color,'stroke-width':selected?3:2.5,fill:'none','stroke-dasharray':editing?'7 4':'none',opacity:editing&&!selected ? .9 : 1}))el.setAttribute(k,val);svg.append(el)}
+ if(editor&&!(state?.session?.active&&editor.kind==='track')){
+  if(editor.kind==='car'&&editor.box){const b=editor.box;svg.append(svgNode('rect',{x:b.x*r.width,y:b.y*r.height,width:b.width*r.width,height:b.height*r.height,stroke:'#fff','stroke-width':2,fill:'none'}))}
+  const hs=editHandles();hs.forEach((p,i)=>{const center=i===hs.length-1&&(editor.kind==='car'||editor.part==='startFinish'||(editor.course?.[editor.part]?.points.length>=3));svg.append(svgNode(center?'rect':'circle',center?{x:p.x*r.width-5,y:p.y*r.height-5,width:10,height:10,fill:'#0c1219',stroke:'#fff','stroke-width':2}:{cx:p.x*r.width,cy:p.y*r.height,r:editor.selected===i?8:6,fill:editor.selected===i?'#ffd878':'#0c1219',stroke:editor.selected===i?'#ffd878':'#fff','stroke-width':2}))});
+ }
 }
+function editLocked(){return !editor||pending>0||(editor.kind==='track'&&(state?.session?.active||editor.base!==state?.courseRevision))}
+function closestEdge(ps,p,r){let best=null;for(let i=0;i<ps.length;i++){const a=ps[i],b=ps[(i+1)%ps.length],dx=(b.x-a.x)*r.width,dy=(b.y-a.y)*r.height;const t=Math.max(0,Math.min(1,((p.x-a.x)*r.width*dx+(p.y-a.y)*r.height*dy)/(dx*dx+dy*dy||1)));const q={x:a.x+t*(b.x-a.x),y:a.y+t*(b.y-a.y)},distance=Math.hypot((p.x-q.x)*r.width,(p.y-q.y)*r.height);if(!best||distance<best.distance)best={index:i+1,point:q,distance}}return best}
 $('viewer').onpointerdown=event=>{
- if(!selectionMode)return;const p=point(event);if(!p)return;event.preventDefault();dragStart=p;original=structuredClone(draft);handle=-1;
- const r=videoRect();let nearest=event.pointerType==='touch'?32:22;handles().forEach((h,i)=>{const d=Math.hypot((h.x-p.x)*r.width,(h.y-p.y)*r.height);if(d<nearest){nearest=d;handle=i}});
- if(handle===-1&&selectionMode==='car'&&draft&&p.x>=draft.x&&p.x<=draft.x+draft.width&&p.y>=draft.y&&p.y<=draft.y+draft.height)handle=4;
- $('viewer').setPointerCapture(event.pointerId);
+ if(editLocked())return;const p=point(event);if(!p)return;event.preventDefault();const r=videoRect(),hs=editHandles();let hit=-1,distance=event.pointerType==='touch'?26:17;
+ hs.forEach((q,i)=>{const d=Math.hypot((p.x-q.x)*r.width,(p.y-q.y)*r.height);if(d<distance){distance=d;hit=i}});
+ const before=snapshotEdit();editor.selected=null;
+ if(hit>=0){editor.selected=hit;editor.gesture={start:p,original:before,hit,type:'move'}}
+ else if(editor.kind==='car'||editor.part==='startFinish'){if(editor.tool==='draw'||!(editor.kind==='car'?editor.box:editor.course.startFinish))editor.gesture={start:p,original:before,hit:-1,type:'draw'}}
+ else{const ps=editor.course[editor.part]?.points||[],edge=ps.length>=3?closestEdge(ps,p,r):null;if(editor.tool!=='draw'&&edge&&edge.distance<distance){if(ps.length>=32)notice('At most 32 points. Delete one before adding another.',true);else{remember(before);ps.splice(edge.index,0,edge.point);editor.selected=edge.index;saveLocal()}}else if(editor.tool==='draw'){editor.gesture={start:p,original:before,hit:-1,type:'point'}}}
+ $('viewer').setPointerCapture(event.pointerId);syncUI();draw();
 };
+function translated(ps,dx,dy){dx=Math.max(-Math.min(...ps.map(p=>p.x)),Math.min(1-Math.max(...ps.map(p=>p.x)),dx));dy=Math.max(-Math.min(...ps.map(p=>p.y)),Math.min(1-Math.max(...ps.map(p=>p.y)),dy));return ps.map(p=>({x:p.x+dx,y:p.y+dy}))}
 $('viewer').onpointermove=event=>{
- if(!selectionMode||!dragStart)return;const p=point(event,true),s=dragStart;if(!p)return;
- if(polygonMode()){
-  if(handle<0)return;
-  const ps=original.points;
-  if(handle<ps.length){draft=structuredClone(original);draft.points[handle]=p}
-  else{const dx=Math.max(-Math.min(...ps.map(p=>p.x)),Math.min(1-Math.max(...ps.map(p=>p.x)),p.x-s.x)),dy=Math.max(-Math.min(...ps.map(p=>p.y)),Math.min(1-Math.max(...ps.map(p=>p.y)),p.y-s.y));draft={points:ps.map(p=>({x:p.x+dx,y:p.y+dy}))}}
- }else if(lineMode()){
-  if(handle===0)draft={a:p,b:original.b};else if(handle===1)draft={a:original.a,b:p};
-  else if(handle===2){const dx=Math.max(-Math.min(original.a.x,original.b.x),Math.min(1-Math.max(original.a.x,original.b.x),p.x-s.x)),dy=Math.max(-Math.min(original.a.y,original.b.y),Math.min(1-Math.max(original.a.y,original.b.y),p.y-s.y));draft={a:{x:original.a.x+dx,y:original.a.y+dy},b:{x:original.b.x+dx,y:original.b.y+dy}}}
-  else draft={a:s,b:p};
- }else if(handle===4){draft={...original,x:Math.max(0,Math.min(1-original.width,original.x+p.x-s.x)),y:Math.max(0,Math.min(1-original.height,original.y+p.y-s.y))}}
- else{const anchor=handle>=0?handles(original)[(handle+2)%4]:s;draft={x:Math.min(anchor.x,p.x),y:Math.min(anchor.y,p.y),width:Math.abs(anchor.x-p.x),height:Math.abs(anchor.y-p.y)}}
- drawDraft();
+ if(editLocked()||!editor.gesture)return;const p=point(event,true),g=editor.gesture;if(!p||g.type==='point')return;
+ if(editor.kind==='car'){
+  const b=g.original;if(g.hit===4&&b){editor.box={...b,x:Math.max(0,Math.min(1-b.width,b.x+p.x-g.start.x)),y:Math.max(0,Math.min(1-b.height,b.y+p.y-g.start.y))}}
+  else{const hs=b?[{x:b.x,y:b.y},{x:b.x+b.width,y:b.y},{x:b.x+b.width,y:b.y+b.height},{x:b.x,y:b.y+b.height}]:[],a=g.hit>=0?hs[(g.hit+2)%4]:g.start;editor.box={x:Math.min(a.x,p.x),y:Math.min(a.y,p.y),width:Math.abs(a.x-p.x),height:Math.abs(a.y-p.y)}}
+ }else if(editor.part==='startFinish'){
+  const line=g.original.startFinish;if(g.hit===0&&line)editor.course.startFinish={a:{x:Math.max(0,Math.min(1,line.a.x+p.x-g.start.x)),y:Math.max(0,Math.min(1,line.a.y+p.y-g.start.y))},b:line.b};else if(g.hit===1&&line)editor.course.startFinish={a:line.a,b:{x:Math.max(0,Math.min(1,line.b.x+p.x-g.start.x)),y:Math.max(0,Math.min(1,line.b.y+p.y-g.start.y))}};else if(g.hit===2&&line){const ps=translated([line.a,line.b],p.x-g.start.x,p.y-g.start.y);editor.course.startFinish={a:ps[0],b:ps[1]}}else editor.course.startFinish={a:g.start,b:p};
+ }else{const ps=g.original[editor.part].points;if(g.hit<ps.length){editor.course[editor.part]=clone(g.original[editor.part]);editor.course[editor.part].points[g.hit]={x:Math.max(0,Math.min(1,ps[g.hit].x+p.x-g.start.x)),y:Math.max(0,Math.min(1,ps[g.hit].y+p.y-g.start.y))}}else editor.course[editor.part]={points:translated(ps,p.x-g.start.x,p.y-g.start.y)}}
+ syncUI();draw();
 };
-$('viewer').onpointerup=event=>{if(dragStart){if(polygonMode()&&handle<0){const p=point(event),r=videoRect();if(p&&draft.points.length<32&&Math.hypot((p.x-dragStart.x)*r.width,(p.y-dragStart.y)*r.height)<10)draft.points.push(p)}else $('viewer').onpointermove(event);dragStart=null;drawDraft()}};
-$('viewer').onpointercancel=()=>{if(dragStart)draft=original;dragStart=null;drawDraft()};
-window.addEventListener('resize',drawDraft);document.addEventListener('fullscreenchange',drawDraft);
-async function recordings(){try{const r=await fetch('/api/recordings',{cache:'no-store'});if(!r.ok)throw Error();const data=await r.json();$('recording-status').textContent=data.status||'Unavailable';$('recordings').replaceChildren();for(const file of data.files||[]){const a=document.createElement('a');a.href=file.url;a.textContent=file.name;a.download=file.name;a.style.display='block';a.style.overflowWrap='anywhere';$('recordings').append(a)}}catch{$('recording-status').textContent='Recordings unavailable'}}
-$('refresh-recordings').onclick=recordings;recordings();setInterval(recordings,15000);
-
-tick();
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)reconnect()});reconnect();poll();
-</script></body></html>
+$('viewer').onpointerup=event=>{
+ if(!editor?.gesture)return;const g=editor.gesture;if(g.type==='point'){
+  const p=point(event),r=videoRect();if(p&&Math.hypot((p.x-g.start.x)*r.width,(p.y-g.start.y)*r.height)<10){const ps=editor.course[editor.part]?.points||[];if(ps.length>=32)notice('At most 32 points. Delete one before adding another.',true);else{remember(g.original);ps.push(p);editor.course[editor.part]={points:ps};editor.selected=ps.length-1}}
+ }else{$('viewer').onpointermove(event);if(JSON.stringify(snapshotEdit())!==JSON.stringify(g.original))remember(g.original);if(editor.kind==='car'?!!editor.box:editor.part==='startFinish'&&editor.course.startFinish)editor.tool='edit'}
+ editor.gesture=null;saveLocal();syncUI();draw();
+};
+$('viewer').onpointercancel=()=>{if(editor?.gesture){const before=editor.gesture.original;editor.gesture=null;restoreEdit(before)}};
+document.addEventListener('keydown',event=>{
+ if(editLocked()||/INPUT|SELECT|TEXTAREA/.test(event.target.tagName))return;
+ if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='z'){event.preventDefault();$(event.shiftKey?'redo':'undo').click();return}
+ if(event.key==='Delete'||event.key==='Backspace'){event.preventDefault();if(editor.kind==='track'&&editor.part!=='startFinish')deletePoint();else $('delete-shape').click();return}
+ if(event.key==='Escape'){editor.selected=null;syncUI();draw();return}
+ if(editor.kind==='track'&&editor.part!=='startFinish'&&editor.selected!=null&&['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(event.key)){
+  const ps=editor.course[editor.part]?.points;if(!ps||editor.selected>=ps.length)return;event.preventDefault();remember();const p=ps[editor.selected],step=event.shiftKey?10:1;p.x=Math.max(0,Math.min(1,p.x+(event.key==='ArrowLeft'?-step:event.key==='ArrowRight'?step:0)/$('stream').naturalWidth));p.y=Math.max(0,Math.min(1,p.y+(event.key==='ArrowUp'?-step:event.key==='ArrowDown'?step:0)/$('stream').naturalHeight));saveLocal();syncUI();draw();
+ }
+});
+window.addEventListener('resize',draw);document.addEventListener('fullscreenchange',draw);
+let modeOptions=[];
+function cameraModes(){const camera=capabilities?.cameras?.find(c=>c.id===$('camera-select').value);modeOptions=camera?.modes||[];$('capture-select').replaceChildren(...modeOptions.map((m,i)=>new Option(`${m.height===2160?'4K':m.height+'p'} · ${m.fps} FPS`,String(i))));const selected=modeOptions.findIndex(m=>m.width===settings?.capture?.width&&m.height===settings?.capture?.height&&m.fps===settings?.capture?.fps);$('capture-select').value=String(Math.max(0,selected))}
+let deviceLoading=false;
+async function loadDevice(){
+ if(deviceLoading)return;deviceLoading=true;try{
+ [settings,capabilities]=await Promise.all([getJSON('/api/camera/settings'),getJSON('/api/camera/capabilities')]);
+ $('camera-select').replaceChildren(...(capabilities.cameras||[]).map(c=>new Option(c.name,c.id)));$('camera-select').value=settings.cameraID;cameraModes();$('orientation').value=settings.orientation||'automatic';$('stream-size').value=String(settings.stream?.longEdge||1280);$('stream-fps').value=String(settings.stream?.fps||30);$('quality').value=settings.stream?.jpegQuality||.7;$('exposure').value=settings.exposureBias||0;$('exposure').min=capabilities.exposureBiasMin??-2;$('exposure').max=capabilities.exposureBiasMax??2;
+ for(const [id,key,support]of [['lock-exposure','exposureLocked','exposureLockSupported'],['lock-focus','focusLocked','focusLockSupported'],['lock-wb','whiteBalanceLocked','whiteBalanceLockSupported'],['stabilization','stabilization','stabilizationSupported']]){$(id).checked=!!settings[key];$(id).disabled=!capabilities[support]}
+ $('audio-volume').value=settings.audioVolume??1;$('dim').checked=!!settings.dimScreen;text('device-description',status?.cameraDescription||'Physical rear camera');updateSliders();syncUI();
+ }finally{deviceLoading=false}
+}
+function updateSliders(){text('quality-value',Math.round(Number($('quality').value)*100)+'%');text('exposure-value',Number($('exposure').value).toFixed(1)+' EV')}
+$('quality').oninput=updateSliders;$('exposure').oninput=updateSliders;$('camera-select').onchange=cameraModes;
+action('apply-camera',async()=>{const mode=modeOptions[Number($('capture-select').value)];if(!mode)throw Error('Choose a supported camera mode');await control({action:'camera',cameraID:$('camera-select').value,...mode});notice('Camera updated. Recalibrate the track if the view changed.');await refresh()});
+action('apply-orientation',async()=>{await control({action:'orientation',orientation:$('orientation').value});notice('View orientation updated. Set up the track again.');await refresh()});
+action('apply-stream',async()=>{await control({action:'stream',longEdge:Number($('stream-size').value),fps:Number($('stream-fps').value),jpegQuality:Number($('quality').value)});notice('Stream quality updated.');await refresh()});
+action('apply-exposure',async()=>{await control({action:'exposure',exposureBias:Number($('exposure').value),exposureLocked:$('lock-exposure').checked,focusLocked:$('lock-focus').checked,whiteBalanceLocked:$('lock-wb').checked,stabilization:$('stabilization').checked});notice('Camera controls updated.')});
+action('capture-toggle',async()=>{await control({action:'capture',enabled:settings?.captureEnabled===false});await loadDevice();await refresh()});
+action('retry-camera',async()=>{await control({action:'restartCamera'});notice('Camera restart requested.');await refresh()});
+action('stream-toggle',async()=>{await control({action:'streaming',enabled:settings?.streamingEnabled===false});await loadDevice();if(settings.streamingEnabled&&!frozen)connect()});
+action('apply-audio',async()=>{await control({action:'audio',volume:Number($('audio-volume').value)});notice('App audio volume updated.')});
+action('dim',async()=>{await control({action:'dim',enabled:$('dim').checked})});action('refresh-device',loadDevice);
+function renderMetrics(){if(tab!=='device'||!$('metrics').closest('details').open)return;const m=status?.metrics||{},entries=[['Capture',m.captureFPS,' fps'],['Stream',m.streamFPS,' fps'],['Car analysis',m.trackingFPS,' fps'],['Analysis time',m.trackingMS,' ms'],['Frame age',m.frameAgeMS,' ms'],['Memory',m.memoryMB,' MB'],['CPU',m.cpuPercent,' %'],['Battery',status?.batteryPercent,' %'],['Thermal',status?.thermalState,'']];const key=JSON.stringify(entries);if(key===lastMetrics)return;lastMetrics=key;$('metrics').replaceChildren();for(const [name,value,unit]of entries){const a=document.createElement('dt'),b=document.createElement('dd');a.textContent=name;b.textContent=value==null?'—':(typeof value==='number'?value.toFixed(1):value)+unit;$('metrics').append(a,b)}}
+let recordingBusy=false;
+async function loadRecordings(){if(recordingBusy)return;recordingBusy=true;try{
+ const [r,s]=await Promise.all([getJSON('/api/recordings'),getJSON('/api/camera/settings')]);settings=s;text('recording-status',r.status||'Recording unavailable');text('record-toggle',s.recordingEnabled?'Disarm & save':'Arm automatic recording');disabled('save-segment',!s.recordingActive);$('recordings').replaceChildren();
+ const groups=new Map();for(const file of r.files||[]){const base=file.name.replace(/\.(mov|jsonl)$/,'');if(!groups.has(base))groups.set(base,[]);groups.get(base).push(file)}
+ for(const [base,files]of groups){const card=document.createElement('div');card.className='record';const title=document.createElement('strong'),when=new Date(base.slice(0,10)+'T'+base.slice(11,19).replaceAll('-',':')+'Z');title.textContent=Number.isNaN(when.valueOf())?base:when.toLocaleString();const links=document.createElement('div');links.className='row';for(const file of files){const a=document.createElement('a');a.className='button small';a.href=file.url;a.download=file.name;a.textContent=file.name.endsWith('.mov')?'Download video':'Download log';links.append(a)}const remove=document.createElement('button');remove.className='small ghost danger';remove.textContent='Delete';links.append(remove);const confirm=document.createElement('div');confirm.className='delete-confirm';confirm.hidden=true;confirm.textContent='Permanently delete this video and its log? ';const yes=document.createElement('button'),no=document.createElement('button');yes.className='small danger';yes.textContent='Delete both';no.className='small';no.textContent='Keep';confirm.append(yes,no);remove.onclick=()=>confirm.hidden=false;no.onclick=()=>confirm.hidden=true;yes.onclick=async()=>{try{await control({action:'deleteRecording',name:files[0].name});await loadRecordings();notice('Recording deleted.')}catch(e){notice(e.message,true)}};card.append(title,links,confirm);$('recordings').append(card)}
+ if(!groups.size){const p=document.createElement('p');p.className='empty';p.textContent='No completed recordings yet. Save a segment to make it available here.';$('recordings').append(p)}
+ }finally{recordingBusy=false}}
+$('delete-all-show').onclick=()=>$('delete-all-confirm').hidden=false;$('delete-all-cancel').onclick=()=>$('delete-all-confirm').hidden=true;
+action('delete-all',async()=>{const result=await control({action:'deleteAllRecordings'});$('delete-all-confirm').hidden=true;await loadRecordings();notice(result.message||'Saved recordings deleted. Active segment kept.');});
+action('record-toggle',async()=>{await control({action:'recording',enabled:!settings?.recordingEnabled});await loadRecordings()});
+action('save-segment',async()=>{await control({action:'saveRecording'});notice('Saving this segment. It will appear below when finalized.');setTimeout(()=>loadRecordings().catch(()=>{}),1200)});action('refresh-recordings',loadRecordings);
+setInterval(()=>{if(tab==='recordings'&&$('delete-all-confirm').hidden&&!document.querySelector('#recordings .delete-confirm:not([hidden])'))loadRecordings().catch(()=>{})},4000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!frozen)connect()});
+connect();poll();tick();loadDevice().catch(()=>{});
+</script>
+</body></html>

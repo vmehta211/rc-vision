@@ -9,7 +9,7 @@ struct ContentView: View {
         NavigationStack {
             Form {
                 Section {
-                    CameraPreview(session: model.camera.session, orientationChanged: model.rotate, selectionMode: selectionMode, race: model.race, selected: { command in
+                    CameraPreview(session: model.camera.session, orientationChanged: model.rotate, orientationOverride:model.orientationOverride, selectionMode: selectionMode, race: model.race, selected: { command in
                         model.race.command(command); selectionMode = .none
                     })
                         .aspectRatio(16 / 9, contentMode: .fit)
@@ -24,7 +24,8 @@ struct ContentView: View {
                 } header: { Text("Physical rear camera") }
                 Section("Car tracking and laps") {
                     RaceDashboard(race: model.race)
-                    TapeCalibrationControls(race:model.race,editOuter:{ selectionMode = .detectedBoundary },editInfield:{ selectionMode = .detectedInfield },editLine:{ selectionMode = .detectedFinishLine })
+                    Button(model.race.viewState().snapshot.session.active ? "Stop session" : "Start session") { model.race.command(TrackingCommand(action:model.race.viewState().snapshot.session.active ? "stop" : "start")) }.buttonStyle(.borderedProminent).disabled(!report.running && !model.race.viewState().snapshot.session.active)
+                    TapeCalibrationControls(race:model.race,cameraRunning:report.running,editOuter:{ selectionMode = .detectedBoundary },editInfield:{ selectionMode = .detectedInfield },editLine:{ selectionMode = .detectedFinishLine })
                     HStack {
                         Button("Auto detect car") { model.race.command(TrackingCommand(action: "auto")); selectionMode = .none }.buttonStyle(.bordered)
                         Button("Manual box") { selectionMode = .car }.buttonStyle(.bordered)
@@ -48,11 +49,11 @@ struct ContentView: View {
                         Button("Stop tracking") { model.race.command(TrackingCommand(action: "stop")); selectionMode = .none }.buttonStyle(.bordered)
                     }
                     Text("Optional boundaries: mark the outer course outline and the infield no drive area. A buzzer sounds once per excursion when the tracked car’s center is clearly outside for at least 0.12 seconds. Orange lines show boundaries; a red box marks outside. Incidents are logged; lap times have no penalty yet.").font(.caption).foregroundStyle(.secondary)
-                    Text("Set the line and move the car. The first crossing begins an untimed practice lap to learn the moving vehicle; the next crossing starts timed lap 1. Parked vehicles are rejected. Detection, loss, practice and lap results have audio cues. Reset repeats practice. Keep the camera fixed.").font(.caption).foregroundStyle(.secondary)
+                    Text("Set the line and move the car. The first crossing begins an untimed practice lap to learn the moving vehicle; stop before the line on your return for the 3, 2, 1 countdown and start tone. The next forward crossing starts timed lap 1. Parked vehicles are rejected. Detection, loss, practice and lap results have audio cues. Reset repeats practice. Keep the camera fixed.").font(.caption).foregroundStyle(.secondary)
                 }
                 Section("Debug video and logs") {
                     Text(model.recordingStatus)
-                    Button(model.recordingEnabled ? "Stop and save recording" : "Start debug recording") { model.toggleRecording() }
+                    Button(model.recordingEnabled ? "Disarm and save recording" : "Arm automatic recording") { model.toggleRecording() }
                     if !model.recordingFiles.isEmpty {
                         ShareLink(items:Array(model.recordingFiles.prefix(2))) { Label("Share latest video and logs",systemImage:"square.and.arrow.up") }
                     }

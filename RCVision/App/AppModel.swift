@@ -22,6 +22,9 @@ final class AppModel: ObservableObject {
     @Published var focusLocked = false
     @Published var whiteBalanceLocked = false
     @Published var stabilization = false
+    @Published private(set) var orientationOverride: AVCaptureVideoOrientation?
+    @Published private(set) var captureEnabled = true
+    @Published private(set) var audioVolume = 1.0
     @Published private(set) var streamingEnabled = true
     @Published private(set) var recordingStatus = "Stopped"
     @Published private(set) var recordingFiles: [URL] = []
@@ -42,6 +45,7 @@ final class AppModel: ObservableObject {
     private var active = false
     private var port: UInt16 = 8080
     private var appliedStream = StreamConfiguration()
+    private var appliedStabilization = false
     private var lastIP: String?
     private var serverStarted = false
 
@@ -64,6 +68,8 @@ final class AppModel: ObservableObject {
         distributor.add(encoder)
         let race = race
         encoder.frameProvider = { race.streamingFrame(for: $0) }
+        race.onStartTone = { [weak self] in DispatchQueue.main.async { self?.announcer.goTone() } }
+        race.onPriorityAnnouncement = { [weak self] text in DispatchQueue.main.async { self?.announcer.sayPriority(text) } }
         race.onBuzzer = { [weak self] in DispatchQueue.main.async { self?.announcer.buzz() } }
         race.onSilence = { [weak self] in DispatchQueue.main.async { self?.announcer.stop() } }
         race.onAnnouncement = { [weak self] text in DispatchQueue.main.async { self?.announcer.say(text) } }
@@ -73,7 +79,14 @@ final class AppModel: ObservableObject {
         server.recordingsProvider = { ["status":recorder.status,"files":recorder.files().map { ["name":$0.lastPathComponent,"url":"/recordings/"+$0.lastPathComponent] }] }
         server.recordingFileProvider = { recorder.file(named:$0) }
         server.trackingProvider = { race.json() }
-        server.trackingHandler = { race.command($0) }
+        server.trackingCommandHandler = { [weak self] command,reply in DispatchQueue.main.async {
+            guard let self else { reply(false,"App unavailable"); return }
+            if ["start","detectTape"].contains(command.action) && (!self.captureEnabled || !self.cameraReport.running) { reply(false,"Resume the camera in Device before starting or detecting tape."); return }
+            self.race.command(command,completion:reply)
+        } }
+        server.controlHandler = { [weak self] command,reply in DispatchQueue.main.async {
+            guard let self else { reply(false,"App unavailable"); return }; self.remote(command,reply:reply)
+        } }
         server.capabilitiesProvider = { store.readCapabilities() }
         server.settingsProvider = { store.readSettings() }
         server.onState = { [weak self] message in DispatchQueue.main.async { self?.serverMessage = message } }
@@ -81,7 +94,8 @@ final class AppModel: ObservableObject {
             Task { @MainActor in
                 guard let self else { return }
                 self.cameraReport = report
-                UIApplication.shared.isIdleTimerDisabled = self.active && self.streamingEnabled && report.running
+                self.recorder.setCaptureAvailable(report.running)
+                UIApplication.shared.isIdleTimerDisabled = self.active
                 self.refreshStatus()
             }
         }
@@ -102,9 +116,9 @@ final class AppModel: ObservableObject {
         guard self.active != active else { return }
         self.active = active
         if active {
-            if recordingEnabled { recorder.start() }
-            race.command(TrackingCommand(action: "auto"))
-            camera.requestAccessAndStart()
+            if recordingEnabled { recorder.armAutomatic(); recorder.noteUserActivity() }
+            if captureEnabled { camera.requestAccessAndStart() }
+            UIApplication.shared.isIdleTimerDisabled = true
             if streamingEnabled { encoder.configure(appliedStream); encoder.start(); updateNetwork() }
         } else {
             race.command(TrackingCommand(action: "stop")); announcer.stop()
@@ -120,13 +134,13 @@ final class AppModel: ObservableObject {
     }
     func toggleRecording() {
         recordingEnabled.toggle()
-        if recordingEnabled && active { recorder.start() } else { recorder.stop() }
+        if recordingEnabled && active { recorder.armAutomatic() } else { recorder.stop() }
     }
     func toggleStreaming() {
         streamingEnabled.toggle()
         if streamingEnabled && active { encoder.configure(appliedStream); encoder.start(); updateNetwork() }
-        else { encoder.stop(); server.stop(); serverStarted = false }
-        UIApplication.shared.isIdleTimerDisabled = active && streamingEnabled && cameraReport.running
+        else { encoder.stop() }
+        UIApplication.shared.isIdleTimerDisabled = active
     }
     func applyStreamSettings() {
         guard let checked = try? stream.validated() else { return }
@@ -145,7 +159,7 @@ final class AppModel: ObservableObject {
             lastIP = ip
             server.stop(); serverStarted = false
         }
-        guard active, streamingEnabled, wifiAvailable, ip != nil else {
+        guard active, wifiAvailable, ip != nil else {
             if serverStarted { server.stop(); serverStarted = false }
             return
         }
@@ -158,8 +172,9 @@ final class AppModel: ObservableObject {
         camera.select(id: id, mode: option.modes.contains(cameraReport.mode) ? cameraReport.mode : first)
     }
     func selectMode(_ mode: CaptureMode) { race.invalidateGeometry(); announcer.stop(); resetControls(); camera.select(id: cameraReport.selectedID, mode: mode) }
-    private func resetControls() { exposureBias = 0; exposureLocked = false; focusLocked = false; whiteBalanceLocked = false; stabilization = false }
+    private func resetControls() { exposureBias = 0; exposureLocked = false; focusLocked = false; whiteBalanceLocked = false; stabilization = false; appliedStabilization = false }
     func applyCameraControls() {
+        if appliedStabilization != stabilization { race.invalidateGeometry(); announcer.stop(); appliedStabilization = stabilization }
         camera.controls(exposureBias: Float(exposureBias), exposureLock: exposureLocked, focusLock: focusLocked, whiteBalanceLock: whiteBalanceLocked, stabilization: stabilization)
         refreshStatus()
     }
@@ -185,9 +200,75 @@ final class AppModel: ObservableObject {
         recorder.log("diagnostics", fields:["metrics":metrics,"thermal":thermalState,"battery":batteryLabel,"cameraRunning":cameraReport.running,"cameraError":cameraReport.error])
         status["recording"] = recorder.status
         status["lastFrameTimestamp"] = metrics["lastFrameTimestamp"]
-        let capabilities: [String: Any] = ["cameras": cameraReport.cameras.map { ["id": $0.id, "name": $0.name, "modes": $0.modes.map(\.json)] as [String: Any] }, "focusLockSupported": cameraReport.focusSupported, "exposureLockSupported": cameraReport.exposureSupported, "whiteBalanceLockSupported": cameraReport.whiteBalanceSupported, "stabilizationSupported": cameraReport.stabilizationSupported]
-        let settings: [String: Any] = ["cameraID": cameraReport.selectedID, "capture": cameraReport.mode.json, "stream": ["longEdge": appliedStream.width, "fps": appliedStream.fps, "jpegQuality": appliedStream.quality], "exposureBias": exposureBias, "exposureLocked": exposureLocked, "focusLocked": focusLocked, "whiteBalanceLocked": whiteBalanceLocked, "stabilization": stabilization, "remoteSettingsWritable": false]
+        let capabilities: [String: Any] = ["cameras": cameraReport.cameras.map { ["id": $0.id, "name": $0.name, "modes": $0.modes.map(\.json)] as [String: Any] }, "focusLockSupported": cameraReport.focusSupported, "exposureLockSupported": cameraReport.exposureSupported, "whiteBalanceLockSupported": cameraReport.whiteBalanceSupported, "stabilizationSupported": cameraReport.stabilizationSupported, "exposureBiasMin":cameraReport.exposureBiasRange.lowerBound, "exposureBiasMax":cameraReport.exposureBiasRange.upperBound]
+        let settings: [String: Any] = ["cameraID": cameraReport.selectedID, "capture": cameraReport.mode.json, "stream": ["longEdge": appliedStream.width, "fps": appliedStream.fps, "jpegQuality": appliedStream.quality], "exposureBias": exposureBias, "exposureLocked": exposureLocked, "focusLocked": focusLocked, "whiteBalanceLocked": whiteBalanceLocked, "stabilization": stabilization, "remoteSettingsWritable": true, "captureEnabled":captureEnabled, "streamingEnabled":streamingEnabled, "recordingEnabled":recordingEnabled, "recordingActive":recorder.isRecording, "dimScreen":dimScreen, "audioVolume":audioVolume, "orientation":orientationName]
         store.update(status: status, capabilities: capabilities, settings: settings)
+    }
+    private var orientationName: String {
+        switch orientationOverride {
+        case .portrait: return "portrait"
+        case .portraitUpsideDown: return "portraitUpsideDown"
+        case .landscapeLeft: return "landscapeLeft"
+        case .landscapeRight: return "landscapeRight"
+        default: return "automatic"
+        }
+    }
+    private func remote(_ command: RemoteControlCommand, reply: @escaping (Bool,String)->Void) {
+        guard command.isValid, active else { reply(false,"Keep RC Vision open on the iPhone."); return }
+        func reject(_ message:String) { reply(false,message) }
+        switch command.action {
+        case "camera":
+            guard let option = cameraReport.cameras.first(where:{ $0.id == command.cameraID }), let width = command.width, let height = command.height, let fps = command.fps else { reject("Camera unavailable"); return }
+            let mode = CaptureMode(width:width,height:height,fps:fps)
+            guard option.modes.contains(mode) else { reject("Unsupported camera mode"); return }
+            if option.id != cameraReport.selectedID || mode != cameraReport.mode {
+                guard !race.viewState().snapshot.session.active else { reject("Stop the session before changing camera or capture format."); return }
+                race.invalidateGeometry(); announcer.stop(); resetControls(); camera.select(id:option.id,mode:mode)
+            }
+        case "stream":
+            stream = StreamConfiguration(width:command.longEdge!,fps:command.fps!,quality:command.jpegQuality!); applyStreamSettings()
+        case "exposure":
+            guard cameraReport.exposureBiasRange.contains(command.exposureBias!),
+                  command.focusLocked != true || cameraReport.focusSupported,
+                  command.exposureLocked != true || cameraReport.exposureSupported,
+                  command.whiteBalanceLocked != true || cameraReport.whiteBalanceSupported,
+                  command.stabilization != true || cameraReport.stabilizationSupported else { reject("Those controls are not supported by the selected camera."); return }
+            if stabilization != command.stabilization!, race.viewState().snapshot.session.active { reject("Stop the session before changing stabilization; it changes the camera view."); return }
+            exposureBias = command.exposureBias!; exposureLocked = command.exposureLocked!; focusLocked = command.focusLocked!
+            whiteBalanceLocked = command.whiteBalanceLocked!; stabilization = command.stabilization!; applyCameraControls()
+        case "capture":
+            recorder.setCaptureAvailable(command.enabled!)
+            captureEnabled = command.enabled!
+            if captureEnabled { camera.requestAccessAndStart() } else { race.command(TrackingCommand(action:"stop")); camera.stop() }
+        case "restartCamera": captureEnabled = true; race.command(TrackingCommand(action:"stop")); camera.restart()
+        case "streaming": if streamingEnabled != command.enabled! { toggleStreaming() }
+        case "recording":
+            recordingEnabled = command.enabled!
+            if recordingEnabled { recorder.armAutomatic() } else { recorder.stop() }
+        case "saveRecording":
+            guard recordingEnabled else { reject("Recording is stopped; its completed files are listed below."); return }; recorder.saveSegment()
+        case "deleteAllRecordings":
+            recorder.deleteAllSaved { deleted,failed in reply(failed == 0,"Deleted \(deleted) saved recordings; \(failed) failed. Active recording is kept.") }; return
+        case "deleteRecording":
+            recorder.deleteSegment(named:command.name!) { success in reply(success,success ? "Video and log deleted" : "Saved recording not found or could not be deleted") }; return
+        case "dim": dimScreen = command.enabled!
+        case "audio": audioVolume = command.volume!; announcer.volume = Float(audioVolume)
+        case "orientation":
+            guard !race.viewState().snapshot.session.active else { reject("Stop the session before rotating the camera view."); return }
+            let value: AVCaptureVideoOrientation?
+            switch command.orientation {
+            case "portrait": value = .portrait
+            case "portraitUpsideDown": value = .portraitUpsideDown
+            case "landscapeLeft": value = .landscapeLeft
+            case "landscapeRight": value = .landscapeRight
+            default: value = nil
+            }
+            if orientationOverride != value { orientationOverride = value; race.invalidateGeometry(); if let value { rotate(value) } }
+        default: reject("Unknown device command"); return
+        }
+        if !["recording","saveRecording","deleteRecording","deleteAllRecordings"].contains(command.action) { recorder.noteUserActivity() }
+        recorder.log("deviceCommand",fields:["action":command.action])
+        refreshStatus(); reply(true,"Updated")
     }
     private func makeQR(_ text: String) -> UIImage? {
         guard !text.isEmpty else { return nil }

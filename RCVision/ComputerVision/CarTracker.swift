@@ -36,6 +36,7 @@ public final class CarTracker {
     private var learnedArea: Double?
     private var route: [TrackPoint] = []
     private var calibrated = false
+    private var wasStationaryHold = false
     public func finishPractice() { calibrated = true }
     private var acquisitionLine: FinishLine?
     public init() {}
@@ -43,7 +44,7 @@ public final class CarTracker {
         clearTrack(); automatic = true; state = "searching"; seed = nil
         detector.reset(); lastDetectionTime = -.infinity; appearance = nil; lastBox = nil; lastSeenTime = nil
         previousTime = nil; previousSize = nil
-        motionAnchor = nil; lastMotionEvidence = -.infinity
+        motionAnchor = nil; lastMotionEvidence = -.infinity; wasStationaryHold = false
         learnedArea = nil; route.removeAll(); calibrated = false
     }
     public func setStartLine(_ line: FinishLine?) {
@@ -57,10 +58,10 @@ public final class CarTracker {
     public func stop() { startAutomatic(); automatic = false; state = "off" }
     private func clearTrack() {
         request = nil; observation = nil; handler = VNSequenceRequestHandler()
-        pendingCandidate = nil; confirmations = 0; motionAnchor = nil
+        pendingCandidate = nil; confirmations = 0; motionAnchor = nil; wasStationaryHold = false
     }
     private func loseTrack() { clearTrack(); state = automatic ? "reacquiring" : "off" }
-    public func process(_ pixelBuffer: CVPixelBuffer, timestamp: Double) -> CarObservation {
+    public func process(_ pixelBuffer: CVPixelBuffer, timestamp: Double, stationaryHold: Bool = false) -> CarObservation {
         let width = CVPixelBufferGetWidth(pixelBuffer), height = CVPixelBufferGetHeight(pixelBuffer)
         func result(_ box: TrackBox? = nil, _ confidence: Double = 0, acquired: Bool = false) -> CarObservation {
             CarObservation(state: state, box: box, confidence: confidence, timestamp: timestamp, frameWidth: width, frameHeight: height, acquired: acquired)
@@ -133,6 +134,8 @@ public final class CarTracker {
             guard box.isValid else { loseTrack(); return result() }
             // Vision confidence alone can remain high on a parked truck. Require ongoing
             // independent motion support and measurable travel before keeping a track.
+            if wasStationaryHold && !stationaryHold { motionAnchor = (box.center,timestamp); lastMotionEvidence = timestamp }
+            wasStationaryHold = stationaryHold && !justAcquired
             if justAcquired { motionAnchor = (box.center, timestamp); lastMotionEvidence = timestamp }
             if needsDetection, candidates.contains(where: {
                 hypot($0.box.center.x-box.center.x, $0.box.center.y-box.center.y) < max(0.025, max(box.width, box.height)*0.9)
@@ -140,10 +143,10 @@ public final class CarTracker {
             if let anchor = motionAnchor {
                 if hypot(box.center.x-anchor.point.x, box.center.y-anchor.point.y) >= max(0.005, min(box.width,box.height)*0.20) {
                     motionAnchor = (box.center,timestamp)
-                } else if timestamp-anchor.time > 0.75 { loseTrack(); return result() }
+                } else if !stationaryHold && timestamp-anchor.time > 0.75 { loseTrack(); return result() }
             } else { motionAnchor = (box.center,timestamp) }
-            guard timestamp-lastMotionEvidence <= 0.75 else { loseTrack(); return result() }
-            if !calibrated {
+            guard stationaryHold || timestamp-lastMotionEvidence <= 0.75 else { loseTrack(); return result() }
+            if !calibrated && !stationaryHold {
                 let area = box.width*box.height
                 learnedArea = learnedArea.map { $0*0.98 + area*0.02 } ?? area
                 if route.count < 576 && !route.contains(where: { hypot($0.x-box.center.x,$0.y-box.center.y)<0.015 }) { route.append(box.center) }

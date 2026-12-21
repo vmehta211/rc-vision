@@ -7,6 +7,7 @@ enum PreviewSelectionMode { case none, car, finishLine, boundary, infield, detec
 struct CameraPreview: UIViewRepresentable {
     let session: AVCaptureSession
     let orientationChanged: (AVCaptureVideoOrientation) -> Void
+    var orientationOverride: AVCaptureVideoOrientation? = nil
     let selectionMode: PreviewSelectionMode
     let race: RaceTrackingConsumer
     let selected: (TrackingCommand) -> Void
@@ -20,6 +21,7 @@ struct CameraPreview: UIViewRepresentable {
         return view
     }
     func updateUIView(_ view: PreviewSurface, context: Context) {
+        view.orientationOverride = orientationOverride
         view.selectionMode = selectionMode
         view.selected = selected
         view.setNeedsLayout()
@@ -33,6 +35,7 @@ final class PreviewSurface: UIView, UIGestureRecognizerDelegate {
     var orientationChanged: (AVCaptureVideoOrientation) -> Void = { _ in }
     var stateProvider: () -> RaceDisplayState = { RaceDisplayState() }
     var selected: (TrackingCommand) -> Void = { _ in }
+    var orientationOverride: AVCaptureVideoOrientation?
     var selectionMode = PreviewSelectionMode.none {
         didSet {
             guard oldValue != selectionMode else { return }
@@ -98,12 +101,13 @@ final class PreviewSurface: UIView, UIGestureRecognizerDelegate {
         for shape in [proposedLineLayer, proposalLayer, boundaryLayer, boxLayer, lineLayer, selectionLayer] { shape.frame = bounds }
         guard let interface = window?.windowScene?.interfaceOrientation else { return }
         let orientation: AVCaptureVideoOrientation
-        switch interface {
+        if let orientationOverride { orientation = orientationOverride }
+        else { switch interface {
         case .landscapeLeft: orientation = .landscapeLeft
         case .landscapeRight: orientation = .landscapeRight
         case .portraitUpsideDown: orientation = .portraitUpsideDown
         default: orientation = .portrait
-        }
+        } }
         if let connection = preview.connection, connection.isVideoOrientationSupported { connection.videoOrientation = orientation }
         if lastOrientation != orientation { if lastOrientation != nil { draftBox = nil; draftLine = nil; draftPoints = []; dragStart = nil }; lastOrientation = orientation; orientationChanged(orientation) }
         applyButton.frame = CGRect(x:max(8,bounds.width-158),y:8,width:150,height:40)

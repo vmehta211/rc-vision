@@ -10,6 +10,8 @@ public struct LapSnapshot: Codable {
     public let line: FinishLine?
     public let completedLaps: Int
     public let practicing: Bool
+    public let startPhase: String
+    public let countdown: Int?
     public let practiceComplete: Bool
     public let running: Bool
     public let elapsedSeconds: Double
@@ -22,6 +24,10 @@ public struct LapSnapshot: Codable {
 
 public enum LapEvent {
     case practiceStarted
+    case countdownStarted
+    case countdown(Int)
+    case countdownCancelled
+    case go
     case started
     case completed(LapRecord)
 }
@@ -38,6 +44,16 @@ public struct LapTimer {
     public private(set) var practiceStarted = false
     public private(set) var practiceComplete = false
     private let requiresPractice: Bool
+    private var departedGate = false
+    private var approachOrigin = 0.0
+    private var dwell: (point: TrackPoint, since: Double)?
+    private var countdownStart: Double?
+    private var countdownStep = 0
+    private var startArmed = false
+    private var pendingCancellation = false
+    public var requiresStationaryHold: Bool { dwell != nil || countdownStart != nil }
+    public var startPhase: String { startTimestamp != nil ? "timed" : startArmed ? "armed" : countdownStart != nil ? "countdown" : dwell != nil ? "staging" : practiceStarted ? "practice" : "waiting" }
+    private mutating func clearStartSequence() { departedGate = false; approachOrigin = 0; dwell = nil; countdownStart = nil; countdownStep = 0; startArmed = false; pendingCancellation = false }
     private var anchor: (point: TrackPoint, time: Double, distance: Double)?
     private var lastObservationTime: Double?
     private var previousSample: (point: TrackPoint, time: Double, distance: Double)?
@@ -52,21 +68,65 @@ public struct LapTimer {
     public mutating func setLine(_ line: FinishLine) { guard line.isValid else { return }; self.line = line; reset() }
     public mutating func reset(clearLine: Bool = false) {
         if clearLine { line = nil }
-        practiceStarted = false; practiceComplete = false
+        clearStartSequence(); practiceStarted = false; practiceComplete = false
         completedLaps = 0; startTimestamp = nil; recentLaps.removeAll(); bestLapSeconds = nil
         anchor = nil; lastObservationTime = nil; previousSample = nil; pendingCrossing = nil; forwardDirection = nil; lastCrossingTime = nil
     }
     public mutating func suspend() {
-        startTimestamp = nil; practiceStarted = false; practiceComplete = false; forwardDirection = nil; lastCrossingTime = nil
+        clearStartSequence(); startTimestamp = nil; practiceStarted = false; practiceComplete = false; forwardDirection = nil; lastCrossingTime = nil
         breakContinuity()
     }
-    public mutating func breakContinuity() { anchor = nil; lastObservationTime = nil; previousSample = nil; pendingCrossing = nil }
-    public mutating func observe(_ point: TrackPoint?, timestamp: Double) -> LapEvent? {
-        guard let line, let point, point.isValid, timestamp.isFinite else { breakContinuity(); return nil }
+    public mutating func breakContinuity() {
+        if countdownStart != nil { pendingCancellation = true }
+        dwell = nil; countdownStart = nil; countdownStep = 0; approachOrigin = 0
+        anchor = nil; lastObservationTime = nil; previousSample = nil; pendingCrossing = nil
+    }
+    private mutating func prepareStart(_ point:TrackPoint,line:FinishLine,distance:Double,timestamp:Double,box:TrackBox?,allowed:Bool) -> LapEvent? {
+        guard requiresPractice && practiceStarted && !practiceComplete && !startArmed, let direction = forwardDirection, let practiceTime = lastCrossingTime else { return nil }
+        let dx = line.b.x-line.a.x, dy = line.b.y-line.a.y
+        let projection = max(0,min(1,((point.x-line.a.x)*dx+(point.y-line.a.y)*dy)/(line.length*line.length)))
+        let gateDistance = hypot(point.x-line.a.x-projection*dx,point.y-line.a.y-projection*dy)
+        if gateDistance >= max(0.06,min(0.15,max(box?.width ?? 0.04,box?.height ?? 0.04)*2.5)) { departedGate = true }
+        let approach = -Double(direction)*distance
+        let reach = max(0.06,min(0.15,max(box?.width ?? 0.04,box?.height ?? 0.04)*2))
+        let tolerance = max(0.003,min(box?.width ?? 0.025,box?.height ?? 0.025)*0.12)
+        let eligible = departedGate && timestamp-practiceTime >= minimumLapSeconds && allowed && line.containsProjection(point) && approach > hysteresis*2 && approach <= reach
+        if approach <= 0 { approachOrigin = 0 } else { approachOrigin = max(approachOrigin,approach) }
+        if let start = countdownStart {
+            guard eligible, let dwell, hypot(point.x-dwell.point.x,point.y-dwell.point.y) <= tolerance else {
+                self.dwell = nil; countdownStart = nil; countdownStep = 0; approachOrigin = approach
+                return .countdownCancelled
+            }
+            let elapsed = timestamp-start
+            let step = min(4,Int(elapsed))
+            if step > countdownStep {
+                // Large observation gaps are rejected before this method, so no queued catch-up cues.
+                countdownStep = step
+                if step == 4 {
+                    startArmed = true; self.dwell = nil; countdownStart = nil
+                    anchor = (point,timestamp,distance); previousSample = anchor; pendingCrossing = nil
+                    return .go
+                }
+                return .countdown(4-step)
+            }
+            return nil
+        }
+        guard eligible && approachOrigin-approach >= max(0.008,(box?.width ?? 0.04)*0.2) else { dwell = nil; return nil }
+        if let dwell, hypot(point.x-dwell.point.x,point.y-dwell.point.y) <= tolerance {
+            if timestamp-dwell.since >= 0.55 { countdownStart = timestamp; countdownStep = 0; return .countdownStarted }
+        } else { dwell = (point,timestamp) }
+        return nil
+    }
+    public mutating func observe(_ point: TrackPoint?, timestamp: Double, box:TrackBox? = nil, stagingAllowed:Bool = true) -> LapEvent? {
+        guard let line, let point, point.isValid, timestamp.isFinite else {
+            breakContinuity(); if pendingCancellation { pendingCancellation = false; return .countdownCancelled }; return nil
+        }
         if let lastObservationTime, timestamp <= lastObservationTime { return nil }
-        if let lastObservationTime, timestamp - lastObservationTime > 0.3 { anchor = nil; previousSample = nil; pendingCrossing = nil }
+        if let lastObservationTime, timestamp - lastObservationTime > 0.3 { breakContinuity() }
+        if pendingCancellation { pendingCancellation = false; lastObservationTime = timestamp; return .countdownCancelled }
         lastObservationTime = timestamp
         let distance = line.signedDistance(point)
+        if let event = prepareStart(point,line:line,distance:distance,timestamp:timestamp,box:box,allowed:stagingAllowed) { return event }
         // Interpolate between adjacent raw samples, not distant hysteresis anchors.
         // A car dwelling in the band must not acquire an artificially early crossing.
         if let previous = previousSample, previous.distance * distance <= 0, previous.distance != distance {
@@ -86,6 +146,7 @@ public struct LapTimer {
         let direction = crossing.direction
         if let forwardDirection, direction != forwardDirection { return nil }
         if let lastCrossingTime, crossingTime - lastCrossingTime < minimumLapSeconds { return nil }
+        if requiresPractice && practiceStarted && !startArmed { return nil }
         self.lastCrossingTime = crossingTime
         if requiresPractice && !practiceStarted {
             practiceStarted = true; forwardDirection = direction; return .practiceStarted
@@ -104,9 +165,9 @@ public struct LapTimer {
         return .completed(record)
     }
     public func snapshot(at timestamp: Double) -> LapSnapshot {
-        LapSnapshot(line: line, completedLaps: completedLaps, practicing: practiceStarted && !practiceComplete, practiceComplete: practiceComplete, running: startTimestamp != nil,
+        LapSnapshot(line: line, completedLaps: completedLaps, practicing: practiceStarted && !practiceComplete, startPhase:startPhase,countdown:countdownStart == nil ? nil : countdownStep == 0 ? 3 : max(1,4-countdownStep),practiceComplete: practiceComplete, running: startTimestamp != nil,
                     elapsedSeconds: startTimestamp.map { max(0, timestamp - $0) } ?? 0,
                     lastLapSeconds: recentLaps.last?.seconds, bestLapSeconds: bestLapSeconds, recentLaps: recentLaps, voiceEnabled: voiceEnabled,
-                    message: line == nil ? "Set the start/finish line" : startTimestamp == nil ? (practiceStarted ? "Practice lap · timing starts next crossing" : "Cross the line to begin practice") : "Lap \(completedLaps + 1) running")
+                    message: line == nil ? "Set the start/finish line" : startTimestamp == nil ? (startArmed ? "Go — cross the line to start timed lap 1" : countdownStart != nil ? "Countdown — hold still" : practiceStarted ? "Practice · stop before the line for the countdown" : "Cross the line to begin practice") : "Lap \(completedLaps + 1) running")
     }
 }

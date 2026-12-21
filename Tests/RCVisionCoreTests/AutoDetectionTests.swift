@@ -61,19 +61,21 @@ final class AutoDetectionTests: XCTestCase {
         XCTAssertEqual(a.width,64); XCTAssertEqual(a.height,48)
         XCTAssertEqual(a.pixels,b.pixels); XCTAssertTrue(a.pixels.allSatisfy { $0 == 80 })
     }
-    func testAutomaticLifecycleWaitsForLineAndStopCanBeRearmed() throws {
+    func testAutomaticLifecycleWaitsForExplicitSessionStart() throws {
         let buffer = try pixelBuffer(format:kCVPixelFormatType_32BGRA)
         let engine = RaceEngine()
-        XCTAssertEqual(engine.process(buffer,timestamp:0).snapshot.car?.state,"waitingForLine")
+        XCTAssertNil(engine.process(buffer,timestamp:0).snapshot.car)
+        XCTAssertFalse(engine.apply(TrackingCommand(action:"start")))
         engine.apply(TrackingCommand(action:"line",line:FinishLine(a:TrackPoint(x:0.2,y:0.5),b:TrackPoint(x:0.8,y:0.5))))
-        let waiting = engine.process(buffer,timestamp:0.1)
-        XCTAssertEqual(waiting.snapshot.car?.state,"searching"); XCTAssertNil(waiting.event)
+        XCTAssertNil(engine.process(buffer,timestamp:0.1).snapshot.car,"Saving a line must not start detection")
+        XCTAssertTrue(engine.apply(TrackingCommand(action:"start")))
+        XCTAssertEqual(engine.process(buffer,timestamp:0.2).snapshot.car?.state,"searching")
         engine.apply(TrackingCommand(action:"stop"))
-        XCTAssertEqual(engine.process(buffer,timestamp:0.2).snapshot.car?.state,"off")
+        XCTAssertNil(engine.process(buffer,timestamp:0.3).snapshot.car)
         engine.apply(TrackingCommand(action:"auto"))
-        let restarted = engine.process(buffer,timestamp:0.3)
-        XCTAssertEqual(restarted.snapshot.car?.state,"searching"); XCTAssertNil(restarted.event)
-        XCTAssertEqual(restarted.snapshot.lap.completedLaps,0)
+        XCTAssertNil(engine.process(buffer,timestamp:0.4).snapshot.car,"Reacquire is not an implicit session start")
+        XCTAssertTrue(engine.apply(TrackingCommand(action:"start")))
+        XCTAssertEqual(engine.process(buffer,timestamp:0.5).snapshot.car?.state,"searching")
     }
     private func videoFrame(carX: Int) throws -> CVPixelBuffer {
         let image = frame(carX:carX)
@@ -89,6 +91,21 @@ final class AutoDetectionTests: XCTestCase {
         } }
         CVPixelBufferUnlockBaseAddress(buffer,[])
         return buffer
+    }
+    func testStagingHoldKeepsOnlyAnAlreadyAcquiredMovingCarAndReleasesAfterLaunchGrace() throws {
+        let tracker = CarTracker()
+        tracker.select(TrackBox(x:0.10,y:0.50,width:0.15,height:0.18))
+        for i in 0..<8 { XCTAssertNil(tracker.process(try videoFrame(carX:20),timestamp:Double(i)/30,stationaryHold:true).box) }
+        var acquired = false
+        for i in 8..<23 { let observation = tracker.process(try videoFrame(carX:20+(i-8)*2),timestamp:Double(i)/30); acquired = acquired || observation.acquired }
+        XCTAssertTrue(acquired)
+        var final:CarObservation?
+        for i in 23..<80 { final = tracker.process(try videoFrame(carX:48),timestamp:Double(i)/30,stationaryHold:true) }
+        XCTAssertNotNil(final?.box,"Known moving car must remain visible while waiting for start")
+        final = tracker.process(try videoFrame(carX:48),timestamp:80.0/30)
+        XCTAssertNotNil(final?.box,"Go provides a launch grace interval")
+        for i in 81..<115 { final = tracker.process(try videoFrame(carX:48),timestamp:Double(i)/30) }
+        XCTAssertNil(final?.box,"Normal moving-only watchdog resumes after Go")
     }
     func testManualSelectionStillRequiresMovementAndDropsStationaryTrack() throws {
         let tracker = CarTracker()

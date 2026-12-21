@@ -19,70 +19,64 @@ final class RaceTrackingConsumer: FrameConsumer {
     private let engine = RaceEngine()
     private var pending: TimestampedFrame?
     private var scheduled = false
-    private var enabled = true
-    private var generation = 0
-    private var appliedGeneration = 0
+    private var sourceSize: (Int,Int)?
     private var display = RaceDisplayState()
     private var processedFrame: TimestampedFrame?
     private let metrics: Metrics
     var recorder: DebugSessionRecorder?
-    private var announcedTracking = false
-    private var trackingLostAt: Double?
-    private func announce(_ text: String) {
+    private var cueGate = TrackingCueGate()
+    private func announce(_ text: String, priority:Bool = false) {
         recorder?.log("audioCueRequested", timestamp:engine.snapshot.car?.timestamp, fields:["text":text,"voiceEnabled":engine.snapshot.lap.voiceEnabled])
-        if engine.snapshot.lap.voiceEnabled { onAnnouncement(text) }
+        if engine.snapshot.lap.voiceEnabled { if priority { onPriorityAnnouncement(text) } else { onAnnouncement(text) } }
     }
     var onBuzzer: () -> Void = {}
+    var onStartTone: () -> Void = {}
+    var onPriorityAnnouncement: (String) -> Void = { _ in }
     var onSilence: () -> Void = {}
     private var lastOfferedTimestamp = -Double.infinity
     var onAnnouncement: (String) -> Void = { _ in }
     init(metrics: Metrics) { self.metrics = metrics }
-    func command(_ command: TrackingCommand) {
-        guard command.isValid else { return }
-        lock.lock(); generation += 1; pending = nil; processedFrame = nil
-        if ["select", "auto", "line", "detectTape"].contains(command.action) { enabled = true; lastOfferedTimestamp = -.infinity }
-        if command.action == "stop" { enabled = false }
-        let revision = generation
+    func command(_ command: TrackingCommand, completion: ((Bool,String)->Void)? = nil) {
+        guard command.isValid else { completion?(false,"Invalid command"); return }
         queue.async { [self] in
-            appliedGeneration = revision
-            engine.apply(command)
+            let wasActive = engine.snapshot.session.active
+            let accepted = engine.apply(command)
+            guard accepted else { completion?(false,engine.lastCommandError ?? "Command could not be applied"); return }
+            recorder?.noteUserActivity()
+            recorder?.setRaceActive(engine.snapshot.session.active)
+            if !engine.snapshot.session.active { metrics.set("trackingMS",0) }
+            if command.action == "start" && wasActive { completion?(true,engine.snapshot.session.message); return }
             if let data = try? JSONEncoder().encode(command), let fields = (try? JSONSerialization.jsonObject(with:data)) as? [String:Any] { recorder?.log("command", fields:fields) }
-            if ["line","auto","select","stop","reset"].contains(command.action) { announcedTracking = false; trackingLostAt = nil }
-            if ["stop", "reset", "line", "applyTape"].contains(command.action) || (command.action == "voice" && command.enabled == false) { onSilence() }
-            lock.lock(); display.snapshot = engine.snapshot; lock.unlock()
+            if ["start","line","auto","select","stop","reset","course","applyTape"].contains(command.action) { cueGate.reset() }
+            if ["start", "stop", "reset", "line", "applyTape", "course", "auto", "select"].contains(command.action) || (command.action == "voice" && command.enabled == false) { onSilence() }
+            lock.lock()
+            if !["voice","buzzer","testBuzzer"].contains(command.action) { pending = nil; processedFrame = nil; lastOfferedTimestamp = -.infinity }
+            display.snapshot = engine.snapshot; lock.unlock()
             switch command.action {
-            case "detectTape": announce("Looking for blue tape. Keep the camera fixed.")
-            case "applyTape": if engine.snapshot.tape.status == "applied" { announce(engine.snapshot.tape.message) }
-            case "boundary": announce("Track outline updated. Out of bounds alerts are ready.")
-            case "infield": announce("Infield no drive area updated.")
-            case "clearBoundary": announce("Track boundary alerts cleared.")
-            case "clearInfield": announce("Infield area cleared.")
+            case "start": announce("Session started. Move the car. First crossing begins practice.")
+            case "stop": if wasActive { announce("Session stopped.") }
             case "testBuzzer": recorder?.log("buzzerTest"); onBuzzer()
-            case "reset": announce("Lap counter reset. Cross the line to start a new practice lap.")
-            case "line": announce("Start finish line ready. Move the car toward the line. First lap is practice.")
-            case "auto": announce(engine.snapshot.lap.line == nil ? "Set the start finish line. The first lap will be practice." : "Searching for the moving car.")
-            case "select": announce("Car box updated. Move the car to confirm detection.")
-            case "stop": announce("Tracking stopped.")
+            case "reset": if wasActive { announce("Session reset.") }
+            case "auto": if engine.snapshot.session.active { announce("Searching for the moving car.") }
+            case "select": if engine.snapshot.session.active { announce("Car region updated. Searching for movement.") }
             case "voice": if command.enabled == true { announce("Audio cues enabled.") }
             default: break
             }
+            completion?(true,engine.snapshot.session.message)
         }
-        lock.unlock()
     }
     func invalidateGeometry() {
-        lock.lock(); generation += 1; pending = nil; processedFrame = nil; enabled = true; lastOfferedTimestamp = -.infinity
-        let revision = generation
         queue.async { [self] in
-            appliedGeneration = revision
-            engine.invalidateGeometry(); onSilence(); recorder?.log("geometryInvalidated"); announcedTracking = false; trackingLostAt = nil
-            lock.lock(); display.snapshot = engine.snapshot; lock.unlock()
+            engine.invalidateGeometry(); onSilence(); recorder?.setRaceActive(false); recorder?.log("geometryInvalidated"); cueGate.reset(); metrics.set("trackingMS",0)
+            lock.lock(); pending = nil; processedFrame = nil; lastOfferedTimestamp = -.infinity; display.snapshot = engine.snapshot; lock.unlock()
         }
-        lock.unlock()
     }
     func viewState() -> RaceDisplayState { lock.lock(); defer { lock.unlock() }; return display }
     func offer(_ frame: TimestampedFrame) {
         lock.lock(); defer { lock.unlock() }
-        guard enabled else { return }
+        let size = (CVPixelBufferGetWidth(frame.pixelBuffer),CVPixelBufferGetHeight(frame.pixelBuffer))
+        // Setup needs no continuous CV work. Still observe view-size changes and one-shot scans.
+        guard sourceSize == nil || sourceSize! != size || display.snapshot.session.active || display.snapshot.tape.status == "scanning" else { return }
         let pressure = ProcessInfo.processInfo.thermalState
         let fps = pressure == .critical ? 10.0 : pressure == .serious ? 15.0 : 30.0
         guard frame.presentationTime.seconds - lastOfferedTimestamp >= 1 / fps - 0.001 else { metrics.add("trackingSkipped"); return }
@@ -92,40 +86,38 @@ final class RaceTrackingConsumer: FrameConsumer {
         if !scheduled { scheduled = true; queue.async { self.processLatest() } }
     }
     private func processLatest() {
-        lock.lock(); let frame = pending; pending = nil; let epoch = generation; let active = enabled; lock.unlock()
-        if let frame, active, appliedGeneration == epoch {
+        lock.lock(); let frame = pending; pending = nil; lock.unlock()
+        if let frame {
             autoreleasepool {
                 let start = ProcessInfo.processInfo.systemUptime
+                let wasActive = engine.snapshot.session.active
                 let previousTapeStatus = engine.snapshot.tape.status
                 let result = engine.process(frame.pixelBuffer, timestamp: frame.presentationTime.seconds)
-                metrics.set("trackingMS", (ProcessInfo.processInfo.systemUptime - start) * 1000)
-                metrics.add("tracking")
+                if wasActive && !result.snapshot.session.active { onSilence(); cueGate.reset(); recorder?.setRaceActive(false) }
+                let analyzing = result.snapshot.session.active
+                metrics.set("trackingMS", analyzing ? (ProcessInfo.processInfo.systemUptime - start) * 1000 : 0)
+                if analyzing { metrics.add("tracking") }
                 lock.lock()
-                let current = epoch == generation
-                if current { display.snapshot = result.snapshot; display.frameArrivalTime = frame.hostArrivalTime; processedFrame = frame }
+                // Commands serialize behind this frame; never discard a completed crossing.
+                do {
+                    display.snapshot = result.snapshot; display.frameArrivalTime = frame.hostArrivalTime
+                    sourceSize = (CVPixelBufferGetWidth(frame.pixelBuffer),CVPixelBufferGetHeight(frame.pixelBuffer))
+                    processedFrame = result.snapshot.car?.box != nil ? frame : nil
+                }
                 lock.unlock()
-                if current {
+                do {
                     let time = frame.presentationTime.seconds
                     if previousTapeStatus != result.snapshot.tape.status {
                         if let data = try? JSONEncoder().encode(result.snapshot.tape), let fields = (try? JSONSerialization.jsonObject(with:data)) as? [String:Any] { recorder?.log("blueTapeDetection",timestamp:time,fields:fields) }
-                        announce(result.snapshot.tape.message)
+
                     }
-                    if let data = try? JSONEncoder().encode(result.snapshot), let fields = (try? JSONSerialization.jsonObject(with:data)) as? [String:Any] {
+                    if analyzing, let data = try? JSONEncoder().encode(result.snapshot), let fields = (try? JSONSerialization.jsonObject(with:data)) as? [String:Any] {
                         recorder?.log("raceFrame", timestamp:time, fields:fields)
                     }
-                    let tracked = result.snapshot.car?.box != nil
-                    if tracked {
-                        trackingLostAt = nil
-                        if !announcedTracking {
-                            recorder?.log("detectionAcquired", timestamp:time)
-                            announce("Moving car acquired.")
-                            announcedTracking = true
-                        }
-                    } else if announcedTracking {
-                        if trackingLostAt == nil { trackingLostAt = time; recorder?.log("detectionLost", timestamp:time) }
-                        if time-(trackingLostAt ?? time) >= 0.35 {
-                            announce("Car stopped or detection lost. Searching for movement.")
-                            announcedTracking = false
+                    if let cue = cueGate.observe(active:result.snapshot.session.active && !["staging","countdown"].contains(result.snapshot.session.phase),tracked:result.snapshot.car?.box != nil,timestamp:time) {
+                        switch cue {
+                        case .acquired: recorder?.log("detectionAcquired",timestamp:time); announce("Moving car acquired.")
+                        case .lost: recorder?.log("detectionLost",timestamp:time); announce("Tracking lost. Looking for movement.")
                         }
                     }
                     if let incident = result.boundaryEvent {
@@ -140,10 +132,18 @@ final class RaceTrackingConsumer: FrameConsumer {
                         switch event {
                         case .practiceStarted:
                             recorder?.log("practiceStarted", timestamp:time)
-                            announce("Practice lap started. Learning the moving car. Timing begins next crossing.")
+                            announce("Practice lap started. Learning the moving car. Stop before the line when you come back for the countdown.",priority:true)
+                        case .countdownStarted:
+                            recorder?.log("countdownStarted",timestamp:time); onSilence(); announce("Countdown starting.",priority:true)
+                        case .countdown(let number):
+                            recorder?.log("countdownNumber",timestamp:time,fields:["number":number]); announce(String(number),priority:true)
+                        case .countdownCancelled:
+                            recorder?.log("countdownCancelled",timestamp:time); onSilence(); announce("Start cancelled. Stop before the line again.",priority:true)
+                        case .go:
+                            recorder?.log("startTone",timestamp:time); onSilence(); onStartTone()
                         case .started:
                             recorder?.log("timedLapsStarted", timestamp:time)
-                            announce("Practice complete. Timed lap \(result.snapshot.lap.completedLaps+1) started.")
+                            announce("Timed lap \(result.snapshot.lap.completedLaps+1) started.")
                         case .completed(let lap):
                             recorder?.log("lapCompleted", timestamp:lap.crossingTimestamp, fields:["lap":lap.number,"seconds":lap.seconds])
                             let best = result.snapshot.lap.bestLapSeconds == lap.seconds && lap.number > 1 ? " New best lap." : ""
@@ -154,7 +154,7 @@ final class RaceTrackingConsumer: FrameConsumer {
             }
         }
         lock.lock(); scheduled = false
-        if enabled && pending != nil { scheduled = true; queue.async { self.processLatest() } }
+        if pending != nil { scheduled = true; queue.async { self.processLatest() } }
         lock.unlock()
     }
     /// Encode a bounded latest analyzed frame with its own box, never an old box on a newer car position.

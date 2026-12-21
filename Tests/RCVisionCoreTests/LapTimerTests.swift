@@ -78,19 +78,54 @@ final class LapTimerTests: XCTestCase {
         guard case .started? = observe(&timer, y: 0.6, t: 10.2) else { return XCTFail("Expected confirmed crossing") }
         XCTAssertEqual(timer.startTimestamp!, 10.05, accuracy: 0.000001)
     }
-    func testDefaultRequiresFullUntimedPracticeCircuitAndResetRepeatsIt() {
+    private func practiceApproach(_ timer:inout LapTimer) {
+        timer.setLine(line)
+        observe(&timer,y:0.4,t:1); observe(&timer,y:0.6,t:1.1)
+        observe(&timer,y:0.8,t:1.3)
+        observe(&timer,y:0.35,t:10); observe(&timer,y:0.40,t:10.1)
+        observe(&timer,y:0.44,t:10.2)
+    }
+    func testPracticePassesStayUntimedUntilStationaryCountdownAndForwardLaunch() {
         var timer = LapTimer(); timer.setLine(line)
-        observe(&timer, y: 0.4, t: 1)
-        guard case .practiceStarted? = observe(&timer, y: 0.6, t: 1.1) else { return XCTFail("Practice should start first") }
-        XCTAssertTrue(timer.snapshot(at: 2).practicing); XCTAssertNil(timer.startTimestamp)
-        timer.breakContinuity(); observe(&timer, y: 0.4, t: 10)
-        guard case .started? = observe(&timer, y: 0.6, t: 10.1) else { return XCTFail("Second crossing starts timed lap 1") }
-        XCTAssertTrue(timer.snapshot(at: 11).practiceComplete); XCTAssertEqual(timer.completedLaps, 0)
-        timer.breakContinuity(); observe(&timer, y: 0.4, t: 20)
-        guard case .completed(let lap)? = observe(&timer, y: 0.6, t: 20.1) else { return XCTFail("Third crossing completes timed lap") }
-        XCTAssertEqual(lap.number, 1); XCTAssertEqual(lap.seconds, 10, accuracy: 0.00001)
-        timer.reset(); XCTAssertFalse(timer.snapshot(at: 21).practiceComplete)
-        XCTAssertFalse(timer.snapshot(at: 21).running)
+        observe(&timer,y:0.4,t:1)
+        guard case .practiceStarted? = observe(&timer,y:0.6,t:1.1) else { return XCTFail("Practice starts at first crossing") }
+        for base in [4.0,7.0] { timer.breakContinuity(); observe(&timer,y:0.4,t:base); XCTAssertNil(observe(&timer,y:0.6,t:base+0.1)) }
+        XCTAssertNil(timer.startTimestamp); XCTAssertTrue(timer.snapshot(at:8).practicing)
+        timer.reset(); practiceApproach(&timer)
+        var cues:[String] = []
+        for i in 103...151 {
+            let event = observe(&timer,y:0.44,t:Double(i)/10)
+            switch event { case .countdownStarted?: cues.append("ready"); case .countdown(let n)?: cues.append(String(n)); case .go?: cues.append("go"); default: break }
+        }
+        XCTAssertEqual(cues,["ready","3","2","1","go"])
+        XCTAssertEqual(timer.snapshot(at:15.1).startPhase,"armed"); XCTAssertNil(timer.startTimestamp)
+        observe(&timer,y:0.48,t:15.2)
+        guard case .started? = observe(&timer,y:0.52,t:15.3) else { return XCTFail("Forward crossing after tone starts timing") }
+        XCTAssertEqual(timer.startTimestamp!,15.25,accuracy:0.00001)
+        timer.breakContinuity(); observe(&timer,y:0.4,t:20)
+        guard case .completed(let lap)? = observe(&timer,y:0.6,t:20.1) else { return XCTFail("Timed lap expected") }
+        XCTAssertEqual(lap.number,1); XCTAssertEqual(lap.seconds,4.8,accuracy:0.00001)
+        timer.reset(); XCTAssertFalse(timer.requiresStationaryHold); XCTAssertFalse(timer.snapshot(at:21).practiceComplete)
+    }
+    func testCountdownCancelsOnMovementLossOrGapAndDoesNotCatchUp() {
+        for reason in ["move","loss","gap"] {
+            var timer = LapTimer(); practiceApproach(&timer)
+            for i in 103...109 { observe(&timer,y:0.44,t:Double(i)/10) }
+            XCTAssertEqual(timer.startPhase,"countdown")
+            let event:LapEvent?
+            if reason == "loss" { event = timer.observe(nil,timestamp:11) }
+            else { event = observe(&timer,y:reason == "move" ? 0.42 : 0.44,t:reason == "gap" ? 15 : 11) }
+            guard case .countdownCancelled? = event else { return XCTFail("Countdown must cancel: \(reason)") }
+            XCTAssertNil(timer.startTimestamp); XCTAssertFalse(timer.requiresStationaryHold)
+            XCTAssertEqual(timer.startPhase,"practice")
+        }
+    }
+    func testStoppingWrongSideOrBeyondGateCannotStartCountdown() {
+        for (x,y) in [(0.5,0.56),(0.95,0.44)] {
+            var timer = LapTimer(); practiceApproach(&timer)
+            for i in 103...170 { let event = observe(&timer,x:x,y:y,t:Double(i)/10); if case .countdownStarted? = event { XCTFail("Invalid staging position") } }
+            XCTAssertEqual(timer.startPhase,"practice"); XCTAssertNil(timer.startTimestamp)
+        }
     }
     func testCoordinatesAndCommandsRejectMalformedInput() {
         XCTAssertFalse(TrackBox(x: .nan, y: 0, width: 0.1, height: 0.1).isValid)

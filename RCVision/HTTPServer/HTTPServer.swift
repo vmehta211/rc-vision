@@ -29,6 +29,8 @@ public final class HTTPServer {
     public var recordingsProvider: () -> [String: Any] = { [:] }
     public var recordingFileProvider: (String) -> URL? = { _ in nil }
     public var trackingProvider: () -> [String: Any] = { [:] }
+    public var trackingCommandHandler: ((TrackingCommand, @escaping (Bool,String) -> Void) -> Void)?
+    public var controlHandler: ((RemoteControlCommand, @escaping (Bool,String) -> Void) -> Void)?
     public var trackingHandler: ((TrackingCommand) -> Void)?
     public var onState: (String) -> Void = { _ in }
     public init(metrics: Metrics, wifiOnly: Bool = true) { self.metrics = metrics; self.wifiOnly = wifiOnly }
@@ -95,6 +97,7 @@ public final class HTTPServer {
         }
     }
     private func route(_ request: HTTPRequest, id: UUID) {
+        if request.path == "/api/control" { control(request,id:id); return }
         if request.path == "/api/tracking" { tracking(request, id: id); return }
         guard request.method == "GET" else { reply(id, status: "405 Method Not Allowed", text: "Read-only M1/M2 server"); return }
         if request.path.hasPrefix("/recordings/") {
@@ -155,14 +158,35 @@ public final class HTTPServer {
     private func tracking(_ request: HTTPRequest, id: UUID) {
         if request.method == "GET" { json(id, object: trackingProvider()); return }
         guard request.method == "POST" else { reply(id, status: "405 Method Not Allowed", text: "Use GET or POST"); return }
-        guard request.headers["content-type"]?.split(separator: ";").first?.trimmingCharacters(in: .whitespaces).lowercased() == "application/json" else { reply(id, status: "415 Unsupported Media Type", text: "Use application/json"); return }
-        if let origin = request.headers["origin"], origin.lowercased() != "http://" + (request.headers["host"] ?? "").lowercased() {
-            reply(id, status: "403 Forbidden", text: "Same-origin requests only"); return
-        }
+        guard validMutation(request,id:id) else { return }
         guard let command = try? JSONDecoder().decode(TrackingCommand.self, from: request.body), command.isValid else { reply(id, status: "400 Bad Request", text: "Invalid tracking command or normalized coordinates"); return }
+        if let handler = trackingCommandHandler {
+            handler(command) { [weak self] accepted,message in self?.queue.async {
+                guard let self, self.clients[id] != nil else { return }
+                if accepted { self.json(id,object:["accepted":true],status:"202 Accepted") }
+                else { self.reply(id,status:"409 Conflict",text:message) }
+            } }; return
+        }
         guard let trackingHandler else { reply(id, status: "503 Service Unavailable", text: "Tracking unavailable"); return }
         trackingHandler(command)
         json(id, object: ["accepted": true], status: "202 Accepted")
+    }
+    private func validMutation(_ request:HTTPRequest,id:UUID) -> Bool {
+        guard request.headers["content-type"]?.split(separator:";").first?.trimmingCharacters(in:.whitespaces).lowercased() == "application/json" else { reply(id,status:"415 Unsupported Media Type",text:"Use application/json"); return false }
+        if let origin = request.headers["origin"], origin.lowercased() != "http://"+(request.headers["host"] ?? "").lowercased() { reply(id,status:"403 Forbidden",text:"Same-origin requests only"); return false }
+        return true
+    }
+    private func control(_ request:HTTPRequest,id:UUID) {
+        if request.method == "GET" { json(id,object:settingsProvider()); return }
+        guard request.method == "POST" else { reply(id,status:"405 Method Not Allowed",text:"Use GET or POST"); return }
+        guard validMutation(request,id:id) else { return }
+        guard let command = try? JSONDecoder().decode(RemoteControlCommand.self,from:request.body), command.isValid else { reply(id,status:"400 Bad Request",text:"Invalid device command"); return }
+        guard let handler = controlHandler else { reply(id,status:"503 Service Unavailable",text:"Device controls unavailable"); return }
+        handler(command) { [weak self] accepted,message in self?.queue.async {
+            guard let self, self.clients[id] != nil else { return }
+            if accepted { self.json(id,object:["accepted":true,"message":message],status:"202 Accepted") }
+            else { self.reply(id,status:"409 Conflict",text:message) }
+        } }
     }
     private func json(_ id: UUID, object: [String: Any], status: String = "200 OK") {
         guard let body = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) else { reply(id, status: "500 Internal Server Error", text: "Status unavailable"); return }
@@ -172,6 +196,7 @@ public final class HTTPServer {
     private func sendResponse(_ id: UUID, status: String = "200 OK", type: String, body: Data) { send(HTTPWire.response(status: status, type: type, body: body), id: id, close: true) }
     private func send(_ data: Data, id: UUID, close: Bool) {
         guard let client = clients[id] else { return }
+        client.lastProgress = ProcessInfo.processInfo.systemUptime
         client.connection.send(content: data, completion: .contentProcessed { [weak self] error in
             guard let self, self.clients[id] === client else { return }
             if error != nil { self.remove(id); return }

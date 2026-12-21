@@ -51,6 +51,7 @@ reader.add(output)
 guard reader.startReading() else { throw reader.error! }
 let engine = RaceEngine()
 config.forEach { engine.apply($0) }
+engine.apply(TrackingCommand(action:"start"))
 var frames: [RaceSnapshot] = []
 var events: [[String: Any]] = []
 let window = CommandLine.arguments.count == 6 ? CommandLine.arguments[5].split(separator: ":").compactMap { Double($0) } : []
@@ -88,6 +89,10 @@ while let sample = output.copyNextSampleBuffer() {
         if let event = result.event {
             switch event {
             case .practiceStarted: events.append(["event": "practiceStarted", "time": time])
+            case .countdownStarted: events.append(["event":"countdownStarted","time":time])
+            case .countdown(let number): events.append(["event":"countdownNumber","number":number,"time":time])
+            case .countdownCancelled: events.append(["event":"countdownCancelled","time":time])
+            case .go: events.append(["event":"startTone","time":time])
             case .started: events.append(["event": "started", "time": time])
             case .completed(let lap): events.append(["event": "completed", "lap": lap.number, "seconds": lap.seconds, "crossingTimestamp": lap.crossingTimestamp])
             }
