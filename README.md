@@ -34,7 +34,11 @@ This is one-car tracking, not multi-vehicle identity tracking or full track cali
 
 ## Out-of-bounds buzzer
 
-Choose **Track outline** in the native app or browser. Tap 3–32 points around the outer course in order; the outline can be concave. Drag vertices or the center handle to adjust, use **Undo point** to remove the last vertex, then **Apply selection**. For a loop, use **Infield area** to mark the inner no-drive region the same way. The current version supports one editable infield polygon. Crossed or degenerate outlines cannot be applied. Clear either the infield or all boundaries as needed. Camera/format/orientation changes clear geometry; set up again after relaunch.
+For automatic setup, choose **Detect blue tape** in the native app or browser while the entire course is visible and stationary. It suggests an outer boundary and optional infield from the current camera frame. Review the cyan preview; use **Edit detected outline/infield** to adjust points, then **Use detected track** to activate both together. **Discard detection** keeps existing boundaries. Failed scans also preserve existing boundaries. The start/finish line is still set separately: blue tape alone does not identify which cross-track stripe should start the timer.
+
+Detection runs only on request, using a maximum 640-pixel color image, local lighting correction, limited gap repair and native Vision contours. It does not run blue-tape segmentation on every racing frame. Large gaps, clipped courses, shadows, blue furniture and parked vehicles hiding tape can cause missing/irregular outlines; review those areas before applying. Broad off-center or unusual infield shapes may need manual adjustment. The proposed polygons and one-shot processing time are included in debug logs. Do this setup before driving timed laps.
+
+For manual setup, choose **Track outline** in the native app or browser. Tap 3–32 points around the outer course in order; the outline can be concave. Drag vertices or the center handle to adjust, use **Undo point** to remove the last vertex, then **Apply selection**. For a loop, use **Infield area** to mark the inner no-drive region the same way. The current version supports one editable infield polygon. Crossed or degenerate outlines cannot be applied. Clear either the infield or all boundaries as needed. Camera/format/orientation changes clear geometry; set up again after relaunch.
 
 Orange lines show the boundaries. The tracked **car center** must be clearly outside the perimeter or inside the infield for **0.12 seconds** before the iPhone plays a short double buzzer. A small edge uncertainty band suppresses jitter. The box turns red outside; the dashboard shows the incident total. A continuous excursion buzzes once, with **0.25 seconds clearly back inside** required to rearm. Missing tracking is unknown, and cannot finish the outside confirmation interval. Reacquiring an already-counted excursion does not double count it.
 
@@ -58,7 +62,7 @@ Files remain local until explicitly shared/downloaded. Export then remove them i
 - Configurable port, Wi-Fi IPv4 address, URL QR code, Bonjour `_http._tcp` advertisement and Wi-Fi listener restart.
 - Native/browser metrics, screen sleep prevention, dim mode, basic thermal reduction (serious: max 1280 / 15 FPS; critical: max 640 / 5 FPS).
 
-The browser has live preview, fullscreen when available, snapshot, reconnect, diagnostics, car/line selection, lap timing, reset and iPhone voice controls. Camera and stream settings are changed **on the iPhone** in M1/M2. Apply stream settings and port changes with their respective buttons.
+The browser has live preview, fullscreen when available, snapshot, reconnect, diagnostics, one-shot blue-tape detection/review, car/line selection, lap timing, reset and iPhone voice controls. Camera and stream settings are changed **on the iPhone** in M1/M2. Apply stream settings and port changes with their respective buttons.
 
 ## HTTP interface
 

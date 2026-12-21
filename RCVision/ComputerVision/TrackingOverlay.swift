@@ -3,20 +3,22 @@ import CoreImage
 
 public enum TrackingOverlay {
     /// Applies only to the encoding image; original capture buffers stay untouched.
-    public static func draw(on image: CIImage, box: TrackBox?, line: FinishLine?, boundary: BoundarySnapshot? = nil) -> CIImage {
+    public static func draw(on image: CIImage, box: TrackBox?, line: FinishLine?, boundary: BoundarySnapshot? = nil, tape: TapeScanSnapshot? = nil) -> CIImage {
         let extent = image.extent
         let thickness = max(2, extent.width / 480)
         var output = image
         func strip(_ rect: CGRect, color: CIColor) {
             output = CIImage(color: color).cropped(to: rect.intersection(extent)).composited(over: output)
         }
-        if let boundary {
-            for polygon in ([boundary.outer].compactMap { $0 } + boundary.exclusions) {
+        let activePolygons = boundary.map { ([$0.outer].compactMap { $0 } + $0.exclusions) } ?? []
+        let proposedPolygons = tape?.proposal.map { [$0.outer] + [$0.infield].compactMap { $0 } } ?? []
+        for (polygons,color) in [(activePolygons,CIColor(red:1,green:0.35,blue:0.05,alpha:0.85)),(proposedPolygons,CIColor(red:0.2,green:0.9,blue:1,alpha:1))] {
+            for polygon in polygons {
                 for i in polygon.points.indices {
                     let a = polygon.points[i], b = polygon.points[(i+1)%polygon.points.count]
                     let x = extent.minX+a.x*extent.width, y = extent.minY+(1-a.y)*extent.height
                     let dx = (b.x-a.x)*extent.width, dy = (a.y-b.y)*extent.height
-                    let segment = CIImage(color:CIColor(red:1,green:0.35,blue:0.05,alpha:0.85))
+                    let segment = CIImage(color:color)
                         .cropped(to:CGRect(x:0,y:-thickness/2,width:hypot(dx,dy),height:thickness))
                         .transformed(by:CGAffineTransform(rotationAngle:atan2(dy,dx)))
                         .transformed(by:CGAffineTransform(translationX:x,y:y))

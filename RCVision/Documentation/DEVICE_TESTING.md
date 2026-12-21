@@ -68,3 +68,12 @@ Repeat shorter exploratory runs with 4K capture and 60 FPS where offered. Record
 - Wiggle at the tape: edge uncertainty and 0.12-second dwell should suppress jitter. Detection uses car center, so merely putting a wheel over the tape does not necessarily trigger it. Brief departures under the dwell threshold are intentionally ignored.
 - Lose/reacquire tracking during an excursion. Unknown frames must not complete dwell, and an already-counted excursion must not be counted again until confirmed return inside. Check reset preserves boundaries and clears counts; rotation clears boundaries.
 - Verify practice incidents have phase practice with no timed lap number, and timed incidents identify the proper lap. Download logs and verify `outOfBounds` records carry capture PTS/point/phase/lap plus `penaltyApplied: false`. Completed lap times and best time must remain unchanged by alerts.
+
+## Automatic blue tape
+
+- Before driving, mount the phone with the entire course visible. Tap Detect blue tape in native and browser interfaces. Verify cyan outer/infield previews and spoken result; orange active boundaries must remain unchanged until Use detected track.
+- Edit detected vertices/center and Apply selection to save the draft. Discard must preserve the active course. Use detected track must apply both outer and infield together without changing lap timing. Set the start/finish gate separately.
+- Inspect irregular points around parked trucks, the blue basket/furniture, shadows and hidden tape. Edit these areas before activating. Move occluders when practical and re-detect; do not accept an inferred large hidden track section.
+- Test no tape, solid blue objects, clipped/open course outlines and warm lighting. Failure must give actionable feedback, preserve current boundaries and leave manual setup available. One closed outline may legitimately produce no infield; add one through Edit detected infield if needed.
+- Rotate/change capture mode after detection: proposals must clear. Move the phone only before calibration; translation without orientation change is not automatically detected.
+- Check debug `blueTapeDetection` and `raceFrame.tape`: proposed polygons, source capture PTS/dimensions, processingMS and bounded repair reach. Verify no repeated scan during normal racing, then drive two legal laps and intentional departures to check false/missed alerts.

@@ -72,6 +72,15 @@ Date: 2026-12-20 (America/Los_Angeles).
 - Clean optimized iOS build and strict code-signature verification pass. Installed and launched on the iPhone over paired local-network transport at **20:00 PST**. Live HTTP exposes boundary state and accepts **Test buzzer** with 202; camera and debug recording remain active. Test requests do not count as excursions.
 - On-device audio audibility, native polygon handle ergonomics and false alerts near actual track tape require physical testing on the course. This feature detects observed center excursions with a short dwell, not exact wheel/tape crossings.
 
+## Automatic blue-tape calibration verification
+
+- **36 tests pass**, including connected outer/infield tape, single outlines, absent/solid blue, warm lighting and a short gap, rejecting a large open perimeter instead of mistaking infield for outer course, one-shot behavior, staged edits, explicit apply, failure/discard preserving active boundaries and geometry invalidation.
+- Detected a **29-vertex outer** and **22-vertex infield** from the first frame of the original course recording. Maximum repair reach for the selected proposal was **6 pixels** in a 640×360 calibration image. The still preview was visually inspected; contours follow the main tape with irregular details at parked vehicles requiring review.
+- Replayed all **788 source frames** using those suggested boundaries and the existing finish line: **zero observed-outside incidents**, practice followed by one timed lap of **10.352985543157148 s**, exactly matching completed-lap JSON from the same video without boundary checks. This validates this clip, not arbitrary courses or intentional departures.
+- Browser synthetic blue-course smoke test: Detect produced two cyan proposal polygons while active boundaries remained unset. Edited a detected vertex, saved the draft, then Use detected track applied it and updated boundary state. Native/browser JavaScript syntax, clean optimized iOS build and strict signature verification pass.
+- Installed/launched over Wi-Fi at **20:23 PST**. On the actual iPhone live view, an explicit scan produced a **28-vertex outer** and **30-vertex infield** in **186.54 ms**; snapshot visually checked. Active boundaries remained unchanged, leaving the cyan proposal for user review. This is one observed calibration duration, not a sustained performance benchmark. Camera capture and local debug recording remain active.
+- Live preview still has an outward detail near the blue basket and small details around parked trucks. The detector proposes color/contour geometry, not semantic track reconstruction. Review/edit such points before applying. Start/finish remains separate, and there are still no time penalties.
+
 ## Known limitations
 
 - M1/M2 prototype: no authentication/TLS, remote settings write, full-resolution snapshot, full-resolution production recording, full calibration, automatic multi-car tracking or drift scoring. No WebRTC/HLS.

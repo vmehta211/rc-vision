@@ -1,0 +1,67 @@
+import XCTest
+import CoreVideo
+@testable import RCVisionCore
+
+final class BlueTapeTests: XCTestCase {
+    private func frame(tape: Bool = true, infield: Bool = true, gap: Bool = false, solidBlue: Bool = false, warm: Bool = false, shortGap: Bool = false) throws -> CVPixelBuffer {
+        var raw: CVPixelBuffer?
+        XCTAssertEqual(CVPixelBufferCreate(kCFAllocatorDefault,320,240,kCVPixelFormatType_32BGRA,[kCVPixelBufferIOSurfacePropertiesKey:[:]] as CFDictionary,&raw),kCVReturnSuccess)
+        let buffer = try XCTUnwrap(raw)
+        CVPixelBufferLockBaseAddress(buffer,[])
+        defer { CVPixelBufferUnlockBaseAddress(buffer,[]) }
+        let bytes = CVPixelBufferGetBaseAddress(buffer)!.assumingMemoryBound(to:UInt8.self), stride = CVPixelBufferGetBytesPerRow(buffer)
+        for y in 0..<240 { for x in 0..<320 {
+            let outer = (20...300).contains(x) && (30...220).contains(y) && (x<=24 || x>=296 || y<=34 || y>=216)
+            let inner = infield && (110...210).contains(x) && (90...170).contains(y) && (x<=114 || x>=206 || y<=94 || y>=166)
+            let join = infield && (20...110).contains(x) && (120...124).contains(y)
+            let missing = (gap && x<30 && (90...145).contains(y)) || (shortGap && x<30 && (105...108).contains(y))
+            let blue = solidBlue || (tape && (outer || inner || join) && !missing)
+            let i = y*stride+x*4
+            bytes[i] = blue ? (warm ? 70 : 190) : (warm ? 110 : 200); bytes[i+1] = blue ? (warm ? 75 : 80) : (warm ? 170 : 200); bytes[i+2] = blue ? (warm ? 40 : 30) : (warm ? 210 : 200); bytes[i+3] = 255
+        } }
+        return buffer
+    }
+    func testFindsOuterAndInfieldEvenWhenConnectedByStartTape() throws {
+        let result = try BlueTapeDetector().detect(frame(),timestamp:12)
+        XCTAssertTrue(result.outer.isValid); XCTAssertTrue(try XCTUnwrap(result.infield).isValid)
+        XCTAssertTrue(result.outer.contains(TrackPoint(x:0.15,y:0.18)))
+        XCTAssertFalse(result.outer.contains(TrackPoint(x:0.03,y:0.05)))
+        XCTAssertTrue(try XCTUnwrap(result.infield).contains(TrackPoint(x:0.5,y:0.5)))
+        XCTAssertFalse(try XCTUnwrap(result.infield).contains(TrackPoint(x:0.2,y:0.5)))
+        XCTAssertEqual(result.timestamp,12); XCTAssertEqual(result.frameWidth,320)
+    }
+    func testSingleOutlineAndNoTapeOrSolidBlueAreHandled() throws {
+        let result = try BlueTapeDetector().detect(frame(infield:false),timestamp:0)
+        XCTAssertNil(result.infield)
+        XCTAssertThrowsError(try BlueTapeDetector().detect(frame(tape:false),timestamp:0))
+        XCTAssertThrowsError(try BlueTapeDetector().detect(frame(solidBlue:true),timestamp:0))
+        XCTAssertThrowsError(try BlueTapeDetector().detect(frame(gap:true),timestamp:0),"Do not mistake the closed infield for an outer boundary when the outer tape is badly open")
+    }
+    func testWarmLightingAndShortGapRepairStillFindTheCourse() throws {
+        let result = try BlueTapeDetector().detect(frame(warm:true,shortGap:true),timestamp:0)
+        XCTAssertTrue(result.outer.contains(TrackPoint(x:0.15,y:0.2)))
+        XCTAssertTrue(try XCTUnwrap(result.infield).contains(TrackPoint(x:0.5,y:0.5)))
+        XCTAssertFalse(try XCTUnwrap(result.infield).contains(TrackPoint(x:0.2,y:0.5)))
+    }
+    func testScanIsOneShotAndRequiresExplicitApplyWithEditableDraft() throws {
+        let engine = RaceEngine()
+        engine.apply(TrackingCommand(action:"detectTape"))
+        XCTAssertEqual(engine.snapshot.tape.status,"scanning")
+        let result = engine.process(try frame(),timestamp:10).snapshot
+        XCTAssertEqual(result.tape.status,"ready"); XCTAssertNil(result.boundary.outer)
+        let next = engine.process(try frame(tape:false),timestamp:10.1).snapshot
+        XCTAssertEqual(next.tape.proposal?.timestamp,10,"Must not run calibration on every frame")
+        let edited = TrackPolygon(points:[TrackPoint(x:0.1,y:0.1),TrackPoint(x:0.9,y:0.1),TrackPoint(x:0.9,y:0.9),TrackPoint(x:0.1,y:0.9)])
+        engine.apply(TrackingCommand(action:"tapeBoundary",polygon:edited))
+        XCTAssertEqual(engine.snapshot.tape.proposal?.outer,edited); XCTAssertNil(engine.snapshot.boundary.outer)
+        engine.apply(TrackingCommand(action:"applyTape"))
+        XCTAssertEqual(engine.snapshot.boundary.outer,edited); XCTAssertEqual(engine.snapshot.tape.status,"applied")
+        XCTAssertNil(engine.snapshot.tape.proposal); XCTAssertEqual(engine.snapshot.lap.completedLaps,0)
+        engine.apply(TrackingCommand(action:"detectTape"))
+        let failed = engine.process(try frame(tape:false),timestamp:10.2).snapshot
+        XCTAssertEqual(failed.tape.status,"failed"); XCTAssertEqual(failed.boundary.outer,edited)
+        engine.apply(TrackingCommand(action:"cancelTape"))
+        XCTAssertEqual(engine.snapshot.boundary.outer,edited)
+        engine.invalidateGeometry(); XCTAssertNil(engine.snapshot.boundary.outer); XCTAssertNil(engine.snapshot.tape.proposal)
+    }
+}

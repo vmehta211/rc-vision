@@ -40,7 +40,7 @@ final class RaceTrackingConsumer: FrameConsumer {
     func command(_ command: TrackingCommand) {
         guard command.isValid else { return }
         lock.lock(); generation += 1; pending = nil; processedFrame = nil
-        if ["select", "auto", "line"].contains(command.action) { enabled = true; lastOfferedTimestamp = -.infinity }
+        if ["select", "auto", "line", "detectTape"].contains(command.action) { enabled = true; lastOfferedTimestamp = -.infinity }
         if command.action == "stop" { enabled = false }
         let revision = generation
         queue.async { [self] in
@@ -51,6 +51,8 @@ final class RaceTrackingConsumer: FrameConsumer {
             if ["stop", "reset", "line"].contains(command.action) || (command.action == "voice" && command.enabled == false) { onSilence() }
             lock.lock(); display.snapshot = engine.snapshot; lock.unlock()
             switch command.action {
+            case "detectTape": announce("Looking for blue tape. Keep the camera fixed.")
+            case "applyTape": if engine.snapshot.tape.status == "applied" { announce("Detected track applied. Out of bounds alerts are ready.") }
             case "boundary": announce("Track outline updated. Out of bounds alerts are ready.")
             case "infield": announce("Infield no drive area updated.")
             case "clearBoundary": announce("Track boundary alerts cleared.")
@@ -94,6 +96,7 @@ final class RaceTrackingConsumer: FrameConsumer {
         if let frame, active, appliedGeneration == epoch {
             autoreleasepool {
                 let start = ProcessInfo.processInfo.systemUptime
+                let previousTapeStatus = engine.snapshot.tape.status
                 let result = engine.process(frame.pixelBuffer, timestamp: frame.presentationTime.seconds)
                 metrics.set("trackingMS", (ProcessInfo.processInfo.systemUptime - start) * 1000)
                 metrics.add("tracking")
@@ -103,6 +106,10 @@ final class RaceTrackingConsumer: FrameConsumer {
                 lock.unlock()
                 if current {
                     let time = frame.presentationTime.seconds
+                    if previousTapeStatus != result.snapshot.tape.status {
+                        if let data = try? JSONEncoder().encode(result.snapshot.tape), let fields = (try? JSONSerialization.jsonObject(with:data)) as? [String:Any] { recorder?.log("blueTapeDetection",timestamp:time,fields:fields) }
+                        announce(result.snapshot.tape.message)
+                    }
                     if let data = try? JSONEncoder().encode(result.snapshot), let fields = (try? JSONSerialization.jsonObject(with:data)) as? [String:Any] {
                         recorder?.log("raceFrame", timestamp:time, fields:fields)
                     }
@@ -151,14 +158,14 @@ final class RaceTrackingConsumer: FrameConsumer {
         lock.unlock()
     }
     /// Encode a bounded latest analyzed frame with its own box, never an old box on a newer car position.
-    func streamingFrame(for captureFrame: TimestampedFrame) -> (frame: TimestampedFrame, box: TrackBox?, line: FinishLine?, boundary: BoundarySnapshot) {
+    func streamingFrame(for captureFrame: TimestampedFrame) -> (frame: TimestampedFrame, box: TrackBox?, line: FinishLine?, boundary: BoundarySnapshot, tape: TapeScanSnapshot) {
         lock.lock(); defer { lock.unlock() }
         let state = display.snapshot
-        guard let analyzed = processedFrame, let car = state.car, car.box != nil else { return (captureFrame, nil, state.lap.line, state.boundary) }
+        guard let analyzed = processedFrame, let car = state.car, car.box != nil else { return (captureFrame, nil, state.lap.line, state.boundary, state.tape) }
         let age = captureFrame.presentationTime.seconds - car.timestamp
         let matches = car.frameWidth == CVPixelBufferGetWidth(captureFrame.pixelBuffer) && car.frameHeight == CVPixelBufferGetHeight(captureFrame.pixelBuffer)
-        guard matches, (0...0.2).contains(age) else { return (captureFrame, nil, state.lap.line, state.boundary) }
-        return (analyzed, car.box, state.lap.line, state.boundary)
+        guard matches, (0...0.2).contains(age) else { return (captureFrame, nil, state.lap.line, state.boundary, state.tape) }
+        return (analyzed, car.box, state.lap.line, state.boundary, state.tape)
     }
     func json() -> [String: Any] {
         let state = viewState()

@@ -1,6 +1,41 @@
 import Foundation
 import AVFoundation
 import RCVisionCore
+import ImageIO
+import CoreImage
+
+// One-frame blue-tape calibration verifier; source media stays local and unchanged.
+if CommandLine.arguments.count == 4 && CommandLine.arguments[1] == "--detect-tape" {
+    let asset = AVURLAsset(url:URL(fileURLWithPath:CommandLine.arguments[2]))
+    let reader = try AVAssetReader(asset:asset)
+    let track = try await asset.loadTracks(withMediaType:.video).first!
+    let output = AVAssetReaderTrackOutput(track:track,outputSettings:[kCVPixelBufferPixelFormatTypeKey as String:kCVPixelFormatType_32BGRA])
+    reader.add(output); reader.startReading()
+    guard let sample = output.copyNextSampleBuffer(), let image = CMSampleBufferGetImageBuffer(sample) else { fatalError("No source frame") }
+    let detector = BlueTapeDetector()
+    detector.onDiagnostics = { print($0); fflush(stdout) }
+    detector.onMask = { buffer,radius in
+        let context = CIContext()
+        if let cg = context.createCGImage(CIImage(cvPixelBuffer:buffer),from:CGRect(x:0,y:0,width:CVPixelBufferGetWidth(buffer),height:CVPixelBufferGetHeight(buffer))),
+           let destination = CGImageDestinationCreateWithURL(URL(fileURLWithPath:CommandLine.arguments[3]+"-mask-\(radius).png") as CFURL,"public.png" as CFString,1,nil) {
+            CGImageDestinationAddImage(destination,cg,nil); CGImageDestinationFinalize(destination)
+        }
+    }
+    let proposal = try detector.detect(image,timestamp:CMSampleBufferGetPresentationTimeStamp(sample).seconds)
+    let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted,.sortedKeys]
+    try encoder.encode(proposal).write(to:URL(fileURLWithPath:CommandLine.arguments[3]))
+    var preview = TapeScanSnapshot(); preview.status = "ready"; preview.proposal = proposal
+    let original = CIImage(cvPixelBuffer:image)
+    let resized = original.transformed(by:CGAffineTransform(scaleX:1280/original.extent.width,y:1280/original.extent.width))
+    let annotated = TrackingOverlay.draw(on:resized,box:nil,line:nil,tape:preview)
+    let context = CIContext()
+    if let cg = context.createCGImage(annotated,from:annotated.extent),
+       let destination = CGImageDestinationCreateWithURL(URL(fileURLWithPath:CommandLine.arguments[3]+"-preview.png") as CFURL,"public.png" as CFString,1,nil) {
+        CGImageDestinationAddImage(destination,cg,nil); CGImageDestinationFinalize(destination)
+    }
+    print("Found \(proposal.outer.points.count)-point outer outline, \(proposal.infield?.points.count ?? 0)-point infield; gap repair \(proposal.repairedGapPixels) pixels")
+    exit(0)
+}
 
 // Real footage is supplied at runtime, never committed. JSON contains boxes and PTS, no media.
 guard CommandLine.arguments.count == 4 || (CommandLine.arguments.count == 6 && ["--drop", "--occlude"].contains(CommandLine.arguments[4])) else {

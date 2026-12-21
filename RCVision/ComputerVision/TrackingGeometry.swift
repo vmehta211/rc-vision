@@ -53,8 +53,8 @@ public struct TrackingCommand: Codable {
         switch action {
         case "select": return box?.isValid == true
         case "line": return line?.isValid == true
-        case "boundary", "infield": return polygon?.isValid == true
-        case "clearBoundary", "clearInfield", "testBuzzer": return true
+        case "boundary", "infield", "tapeBoundary", "tapeInfield": return polygon?.isValid == true
+        case "detectTape", "applyTape", "cancelTape", "clearBoundary", "clearInfield", "testBuzzer": return true
         case "buzzer": return enabled != nil
         case "auto", "stop", "reset": return true
         case "voice": return enabled != nil

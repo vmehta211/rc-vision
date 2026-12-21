@@ -79,7 +79,7 @@ public struct TrackBoundaryMonitor {
     public init() {}
     public var snapshot: BoundarySnapshot { BoundarySnapshot(outer:outer,exclusions:exclusions,buzzerEnabled:buzzerEnabled,isOutside:outside,totalIncidents:total,recentIncidents:recent) }
     public mutating func setOuter(_ polygon: TrackPolygon) {
-        guard polygon.isValid else { return }; outer = polygon; breakContinuity()
+        guard polygon.isValid else { return }; outer = polygon; activeExcursion = false; breakContinuity()
     }
     public mutating func setExclusion(_ polygon: TrackPolygon) {
         guard polygon.isValid else { return }

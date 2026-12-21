@@ -2,7 +2,7 @@ import SwiftUI
 import AVFoundation
 import RCVisionCore
 
-enum PreviewSelectionMode { case none, car, finishLine, boundary, infield }
+enum PreviewSelectionMode { case none, car, finishLine, boundary, infield, detectedBoundary, detectedInfield }
 
 struct CameraPreview: UIViewRepresentable {
     let session: AVCaptureSession
@@ -39,16 +39,17 @@ final class PreviewSurface: UIView, UIGestureRecognizerDelegate {
             dragStart = nil
             draftBox = selectionMode == .car ? stateProvider().visibleBox : nil
             draftLine = selectionMode == .finishLine ? stateProvider().snapshot.lap.line : nil
-            draftPoints = selectionMode == .boundary ? stateProvider().snapshot.boundary.outer?.points ?? [] : selectionMode == .infield ? stateProvider().snapshot.boundary.exclusions.first?.points ?? [] : []
+            draftPoints = selectionMode == .detectedBoundary ? stateProvider().snapshot.tape.proposal?.outer.points ?? [] : selectionMode == .detectedInfield ? stateProvider().snapshot.tape.proposal?.infield?.points ?? [] : selectionMode == .boundary ? stateProvider().snapshot.boundary.outer?.points ?? [] : selectionMode == .infield ? stateProvider().snapshot.boundary.exclusions.first?.points ?? [] : []
             undoButton.isHidden = !selectingPolygon
             applyButton.isHidden = selectionMode == .none
             refreshDraft()
         }
     }
-    private var selectingPolygon: Bool { selectionMode == .boundary || selectionMode == .infield }
+    private var selectingPolygon: Bool { selectionMode == .boundary || selectionMode == .infield || selectionMode == .detectedBoundary || selectionMode == .detectedInfield }
     private var draftPoints: [TrackPoint] = []
     private var originalPoints: [TrackPoint] = []
     private let undoButton = UIButton(type:.system)
+    private let proposalLayer = CAShapeLayer()
     private let boundaryLayer = CAShapeLayer()
     private var draftBox: TrackBox?
     private var draftLine: FinishLine?
@@ -64,11 +65,11 @@ final class PreviewSurface: UIView, UIGestureRecognizerDelegate {
     private var dragStart: TrackPoint?
     override init(frame: CGRect) {
         super.init(frame: frame)
-        for (shape, color) in [(boundaryLayer, UIColor.systemOrange), (boxLayer, UIColor.green), (lineLayer, UIColor.yellow), (selectionLayer, UIColor.cyan)] {
+        for (shape, color) in [(proposalLayer, UIColor.cyan), (boundaryLayer, UIColor.systemOrange), (boxLayer, UIColor.green), (lineLayer, UIColor.yellow), (selectionLayer, UIColor.cyan)] {
             shape.strokeColor = color.cgColor; shape.fillColor = UIColor.clear.cgColor; shape.lineWidth = 2
             layer.addSublayer(shape)
         }
-        selectionLayer.lineDashPattern = [5, 3]
+        selectionLayer.lineDashPattern = [5, 3]; proposalLayer.lineDashPattern = [6,4]
         applyButton.setTitle("Apply selection",for:.normal)
         applyButton.backgroundColor = UIColor.black.withAlphaComponent(0.8)
         applyButton.tintColor = .cyan; applyButton.layer.cornerRadius = 8
@@ -93,7 +94,7 @@ final class PreviewSurface: UIView, UIGestureRecognizerDelegate {
     func stopDisplayLink() { displayLink?.invalidate(); displayLink = nil }
     override func layoutSubviews() {
         super.layoutSubviews()
-        for shape in [boundaryLayer, boxLayer, lineLayer, selectionLayer] { shape.frame = bounds }
+        for shape in [proposalLayer, boundaryLayer, boxLayer, lineLayer, selectionLayer] { shape.frame = bounds }
         guard let interface = window?.windowScene?.interfaceOrientation else { return }
         let orientation: AVCaptureVideoOrientation
         switch interface {
@@ -134,6 +135,14 @@ final class PreviewSurface: UIView, UIGestureRecognizerDelegate {
             boundaryPath.move(to:location(first)); for p in polygon.points.dropFirst() { boundaryPath.addLine(to:location(p)) }; boundaryPath.close()
         }
         boundaryLayer.path = boundaryPath.cgPath
+        let proposalPath = UIBezierPath()
+        if let proposal = state.snapshot.tape.proposal {
+            for polygon in [proposal.outer]+[proposal.infield].compactMap({$0}) {
+                guard let first = polygon.points.first else { continue }
+                proposalPath.move(to:location(first)); for p in polygon.points.dropFirst() { proposalPath.addLine(to:location(p)) }; proposalPath.close()
+            }
+        }
+        proposalLayer.path = proposalPath.cgPath
         boxLayer.strokeColor = (state.fresh && state.snapshot.boundary.isOutside == true ? UIColor.red : UIColor.green).cgColor
         CATransaction.commit()
     }
@@ -176,7 +185,7 @@ final class PreviewSurface: UIView, UIGestureRecognizerDelegate {
         draftPoints.append(point); refreshDraft()
     }
     @objc private func applySelection() {
-        let command = selectingPolygon ? TrackingCommand(action:selectionMode == .boundary ? "boundary" : "infield",polygon:TrackPolygon(points:draftPoints)) : selectionMode == .car ? TrackingCommand(action:"select",box:draftBox) : TrackingCommand(action:"line",line:draftLine)
+        let command = selectingPolygon ? TrackingCommand(action:selectionMode == .detectedBoundary ? "tapeBoundary" : selectionMode == .detectedInfield ? "tapeInfield" : selectionMode == .boundary ? "boundary" : "infield",polygon:TrackPolygon(points:draftPoints)) : selectionMode == .car ? TrackingCommand(action:"select",box:draftBox) : TrackingCommand(action:"line",line:draftLine)
         if command.isValid { selected(command) }
     }
     @objc private func selectRegion(_ gesture: UIPanGestureRecognizer) {

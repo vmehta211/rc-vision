@@ -24,6 +24,7 @@ struct ContentView: View {
                 } header: { Text("Physical rear camera") }
                 Section("Car tracking and laps") {
                     RaceDashboard(race: model.race)
+                    TapeCalibrationControls(race:model.race,editOuter:{ selectionMode = .detectedBoundary },editInfield:{ selectionMode = .detectedInfield })
                     HStack {
                         Button("Auto detect car") { model.race.command(TrackingCommand(action: "auto")); selectionMode = .none }.buttonStyle(.bordered)
                         Button("Manual box") { selectionMode = .car }.buttonStyle(.bordered)
@@ -39,7 +40,7 @@ struct ContentView: View {
                         Button("Clear infield") { selectionMode = .none; model.race.command(TrackingCommand(action:"clearInfield")) }
                     }.font(.caption)
                     if selectionMode != .none {
-                        Text(selectionMode == .boundary || selectionMode == .infield ? "Tap 3–32 points around the outline in order. Drag points or the center to adjust, Undo point to remove the last point, then Apply. Avoid crossed edges." : selectionMode == .car ? "Draw a box, then drag its corners or center to adjust. Tap Apply in the preview." : "Draw a line, then drag its endpoints or center to adjust. Tap Apply in the preview.").foregroundStyle(.cyan)
+                        Text(selectionMode == .boundary || selectionMode == .infield || selectionMode == .detectedBoundary || selectionMode == .detectedInfield ? "Tap 3–32 points around the outline in order. Drag points or the center to adjust, Undo point to remove the last point, then Apply. Avoid crossed edges." : selectionMode == .car ? "Draw a box, then drag its corners or center to adjust. Tap Apply in the preview." : "Draw a line, then drag its endpoints or center to adjust. Tap Apply in the preview.").foregroundStyle(.cyan)
                         Button("Cancel selection") { selectionMode = .none }
                     }
                     HStack {
