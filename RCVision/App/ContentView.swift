@@ -25,7 +25,8 @@ struct ContentView: View {
                 Section("Car tracking and laps") {
                     RaceDashboard(race: model.race)
                     HStack {
-                        Button("Select car") { selectionMode = .car }.buttonStyle(.bordered)
+                        Button("Auto detect car") { model.race.command(TrackingCommand(action: "auto")); selectionMode = .none }.buttonStyle(.bordered)
+                        Button("Manual box") { selectionMode = .car }.buttonStyle(.bordered)
                         Button("Set start/finish") { selectionMode = .finishLine }.buttonStyle(.bordered)
                     }
                     if selectionMode != .none {
@@ -36,7 +37,7 @@ struct ContentView: View {
                         Button("Reset laps and timer") { model.race.command(TrackingCommand(action: "reset")) }.buttonStyle(.bordered)
                         Button("Stop tracking") { model.race.command(TrackingCommand(action: "stop")); selectionMode = .none }.buttonStyle(.bordered)
                     }
-                    Text("Select the car, set the line, then drive. First crossing starts lap 1. Later crossings complete laps and announce the time from the iPhone. Reset waits for another first crossing. You can also draw the box and line in the browser. Keep the camera fixed.").font(.caption).foregroundStyle(.secondary)
+                    Text("Set the line and move the car: detection and reacquisition are automatic. Manual box is an optional fallback. First crossing starts lap 1. Later crossings complete laps and announce the time from the iPhone. Reset waits for another first crossing. You can also set the line in the browser. Keep the camera fixed.").font(.caption).foregroundStyle(.secondary)
                 }
                 Section("View on your Wi-Fi network") {
                     Text(model.serverMessage).font(.subheadline)

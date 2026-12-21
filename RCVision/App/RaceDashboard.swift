@@ -17,7 +17,7 @@ struct RaceDashboard: View {
                     Spacer()
                     Text("Best: " + (lap.bestLapSeconds.map { String(format: "%.2f s", $0) } ?? "—"))
                 }.font(.subheadline.monospacedDigit())
-                Text("Tracking: \(state.snapshot.car?.state ?? "off")\(state.snapshot.car?.state == "tracking" && !state.fresh ? " · waiting for frames" : "")").font(.caption).foregroundStyle(.secondary)
+                Text("Tracking: \(state.snapshot.car?.state == "waitingForLine" ? "Set start/finish line" : state.snapshot.car?.state ?? "off")\(state.snapshot.car?.state == "tracking" && !state.fresh ? " · waiting for frames" : "")").font(.caption).foregroundStyle(.secondary)
                 Toggle("Speak lap count and time", isOn: Binding(get: { lap.voiceEnabled }, set: { race.command(TrackingCommand(action: "voice", enabled: $0)) }))
             }
         }

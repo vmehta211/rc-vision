@@ -39,6 +39,18 @@ Date: 2026-12-20 (America/Los_Angeles).
 - Signed tracking/timing update built, code signature verified, installed and launched successfully on the connected iPhone at 18:55 PST. Process remained running after launch.
 - Live on-device car selection, native preview alignment, spoken audio audibility and sustained tracking performance require physical confirmation with the RC car. No annotated video was created; overlays are for live camera/stream only.
 
+## Automatic acquisition / recovery verification
+
+- Acquisition no longer requires a manually selected car box. The user still sets the finish line; initial motion acquisition searches near that gate, then Vision follows the car around the course.
+- Clean replay of the same 788-frame recording: first automatic acquisition at **1.567 s**, before the first tape crossing. It starts timing, then records two completed laps: approximately **12.248 s** and **10.353 s**. Sampled stills verified the automatically acquired box follows the actual small car around the circuit.
+- Forced frame gap from 9–10 s: box hidden while lost; automatic reacquisition at **10.070 s** near the car's new location on the far side of the track. Two completed laps retained; no manual car box was supplied.
+- Forced black analysis frames from 9–10 s, with capture timestamps continuous: low-confidence tracking is hidden; automatic reacquisition at **10.070 s** after the picture returns. Two completed laps retained. Source footage is unchanged.
+- The detector rejects stationary parked objects, translation/exposure changes and large scene changes in unit tests. Capture YUV luma and replay BGRA sampling are cross-checked. Automatic wait-for-line, stop and rearm are tested.
+- **24 unit/integration tests pass.** JavaScript syntax validation passes. Signed optimized iOS Release build passes with iOS SDK 26.5; no third-party model, library or external service added.
+- Clean replay took about 25.1 s on this Intel Mac; the parallel recovery tests took 28.6–31.1 s each. This is not a sustained iPhone throughput benchmark.
+- Optimized Release update installed and launched successfully on the connected iPhone at 19:16 PST; the process remained running after launch.
+- This is motion/contrast-based single-car acquisition, not trained semantic recognition or multi-car re-identification. The camera must be fixed; move the car to acquire it. Moving people or clutter near the gate, low contrast and occluded crossings remain limitations. Physical automatic tracking/thermal testing is still required on the actual course.
+
 ## Known limitations
 
 - M1/M2 prototype: no authentication/TLS, remote settings write, full-resolution snapshot, recording, full calibration, automatic multi-car tracking or drift scoring. No WebRTC/HLS.

@@ -19,7 +19,7 @@ final class RaceTrackingConsumer: FrameConsumer {
     private let engine = RaceEngine()
     private var pending: TimestampedFrame?
     private var scheduled = false
-    private var enabled = false
+    private var enabled = true
     private var generation = 0
     private var appliedGeneration = 0
     private var display = RaceDisplayState()
@@ -32,7 +32,7 @@ final class RaceTrackingConsumer: FrameConsumer {
     func command(_ command: TrackingCommand) {
         guard command.isValid else { return }
         lock.lock(); generation += 1; pending = nil; processedFrame = nil
-        if command.action == "select" { enabled = true; lastOfferedTimestamp = -.infinity }
+        if ["select", "auto", "line"].contains(command.action) { enabled = true; lastOfferedTimestamp = -.infinity }
         if command.action == "stop" { enabled = false }
         let revision = generation
         queue.async { [self] in
@@ -45,7 +45,7 @@ final class RaceTrackingConsumer: FrameConsumer {
         lock.unlock()
     }
     func invalidateGeometry() {
-        lock.lock(); generation += 1; pending = nil; processedFrame = nil; enabled = false
+        lock.lock(); generation += 1; pending = nil; processedFrame = nil; enabled = true; lastOfferedTimestamp = -.infinity
         let revision = generation
         queue.async { [self] in
             appliedGeneration = revision

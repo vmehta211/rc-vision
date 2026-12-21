@@ -3,8 +3,8 @@ import AVFoundation
 import RCVisionCore
 
 // Real footage is supplied at runtime, never committed. JSON contains boxes and PTS, no media.
-guard CommandLine.arguments.count == 4 else {
-    fputs("Usage: swift run TrackingReplay INPUT.mov CONFIG.json OUTPUT.json\n", stderr); exit(2)
+guard CommandLine.arguments.count == 4 || (CommandLine.arguments.count == 6 && ["--drop", "--occlude"].contains(CommandLine.arguments[4])) else {
+    fputs("Usage: swift run TrackingReplay INPUT.mov CONFIG.json OUTPUT.json [--drop START:END | --occlude START:END]\n", stderr); exit(2)
 }
 let asset = AVURLAsset(url: URL(fileURLWithPath: CommandLine.arguments[1]))
 let config = try JSONDecoder().decode([TrackingCommand].self, from: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2])))
@@ -18,12 +18,34 @@ let engine = RaceEngine()
 config.forEach { engine.apply($0) }
 var frames: [RaceSnapshot] = []
 var events: [[String: Any]] = []
+let window = CommandLine.arguments.count == 6 ? CommandLine.arguments[5].split(separator: ":").compactMap { Double($0) } : []
+let occlude = CommandLine.arguments.count == 6 && CommandLine.arguments[4] == "--occlude"
+var blankFrame: CVPixelBuffer?
 let start = ProcessInfo.processInfo.systemUptime
 while let sample = output.copyNextSampleBuffer() {
     autoreleasepool {
         guard let buffer = CMSampleBufferGetImageBuffer(sample) else { return }
         let time = CMSampleBufferGetPresentationTimeStamp(sample).seconds
-        let result = engine.process(buffer, timestamp: time)
+        let suppressed = window.count == 2 && time >= window[0] && time < window[1]
+        if suppressed && !occlude { return }
+        var input = buffer
+        if suppressed {
+            if blankFrame == nil {
+                CVPixelBufferCreate(kCFAllocatorDefault, CVPixelBufferGetWidth(buffer), CVPixelBufferGetHeight(buffer), kCVPixelFormatType_32BGRA, nil, &blankFrame)
+                if let blankFrame {
+                    CVPixelBufferLockBaseAddress(blankFrame, [])
+                    if let base = CVPixelBufferGetBaseAddress(blankFrame) {
+                        let count = CVPixelBufferGetBytesPerRow(blankFrame)*CVPixelBufferGetHeight(blankFrame)
+                        memset(base, 0, count)
+                        let bytes = base.assumingMemoryBound(to: UInt8.self)
+                        for i in stride(from: 3, to: count, by: 4) { bytes[i] = 255 }
+                    }
+                    CVPixelBufferUnlockBaseAddress(blankFrame, [])
+                }
+            }
+            if let blankFrame { input = blankFrame }
+        }
+        let result = engine.process(input, timestamp: time)
         frames.append(result.snapshot)
         if let event = result.event {
             switch event {

@@ -52,7 +52,7 @@ public struct TrackingCommand: Codable {
         switch action {
         case "select": return box?.isValid == true
         case "line": return line?.isValid == true
-        case "stop", "reset": return true
+        case "auto", "stop", "reset": return true
         case "voice": return enabled != nil
         default: return false
         }

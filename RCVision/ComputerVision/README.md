@@ -1,6 +1,10 @@
 # Initial single-car tracking and lap timing
 
-`CarTracker` uses a user-selected normalized box and Apple Vision's accurate sequence tracker on original camera CVPixelBuffers. It hides low-confidence/lost detections rather than guessing a new object. A fixed camera is required. This is one selected car; detection, automatic reacquisition and multiple identities are future work.
+`MotionCarDetector` samples native capture luma or replay BGRA into an image with a maximum 640-pixel long edge. It compensates small translation and exposure changes, rejects large scene changes, and generates compact moving-contrast proposals. Leading and vacated edges are paired so the seed describes the body rather than only the leading edge. Only one previous low-resolution image is retained.
+
+`CarTracker` waits for a start/finish line, confirms nearby moving candidates across observations, and initializes Apple Vision's accurate object tracker. A single reusable tracking request follows the vehicle on original CVPixelBuffers. After confidence loss or a frame gap, it automatically searches around the last known car position with an expanding radius and a coarse luma appearance check. Every new acquisition marks `acquired` so lap timing cannot bridge the missing interval. The initial search is limited to the configured gate region; recovery can follow the car around the full track. An optional manual box remains available.
+
+This detects one small moving vehicle on a fixed view; it is not a trained car classifier or a multi-vehicle identity model. Stationary acquisition, moving people/clutter and multiple similar cars remain limitations. The detector searches at up to 30 FPS during acquisition and 15 FPS while tracking, within the consumer's thermal/capture rate ceilings. Deploy an optimized Release build for on-device performance.
 
 `LapTimer` observes the tracked car center against a user-drawn finite start/finish segment. The first crossing starts timing; later crossings in the same direction complete laps. It interpolates camera presentation timestamps, debounces crossings for two seconds, applies a 0.003 normalized hysteresis band, and rejects crossing continuity after tracking gaps over 0.3 seconds. The last 20 lap records are retained; total count has no 20-lap cap.
 
@@ -8,4 +12,4 @@
 
 `TrackingOverlay` draws a green box and yellow finish line onto the JPEG encoding CIImage only. Camera pixel buffers stay untouched for future recording/CV. The native preview uses separate shape layers with matching normalized coordinates. Voice announcements use AVSpeechSynthesizer on the iPhone; browser commands toggle that voice, not browser speech.
 
-Replay a local recording using `swift run TrackingReplay INPUT.mov CONFIG.json OUTPUT.json`. Config is an array of tracking commands, such as `select` with top-left normalized `box` and `line` with endpoints `a` and `b`. No footage or source-specific coordinates are embedded in the app.
+Replay a local recording using `swift run TrackingReplay INPUT.mov CONFIG.json OUTPUT.json`. Config is an array of tracking commands, such as `line` with endpoints `a` and `b` for automatic acquisition, or optional `select` with a top-left normalized `box`. `--drop START:END` simulates missing frames; `--occlude START:END` supplies black analysis frames without modifying source media. No footage or source-specific coordinates are embedded in the app.

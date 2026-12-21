@@ -85,6 +85,7 @@ final class AppModel: ObservableObject {
         guard self.active != active else { return }
         self.active = active
         if active {
+            race.command(TrackingCommand(action: "auto"))
             camera.requestAccessAndStart()
             if streamingEnabled { encoder.configure(appliedStream); encoder.start(); updateNetwork() }
         } else {

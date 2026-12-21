@@ -5,8 +5,8 @@
 </style></head><body><header><h1>RC VISION <small>/ live camera</small></h1><span class="pill" id="state">Connecting</span></header><nav><button id="fullscreen">Fullscreen</button><a class="button" href="/snapshot" target="_blank" rel="noopener">Open snapshot</a><button id="retry">Reconnect</button></nav><section class="race" aria-label="Lap timing">
 <div class="race-numbers"><span><small>COMPLETED LAPS</small><strong id="lap-count">0</strong></span><span><small id="lap-state">Set the start/finish line</small><strong id="lap-clock">0.00 s</strong></span></div>
 <small id="lap-times">Last: — · Best: —</small><small id="tracking-state">Tracking: off</small>
-<nav><button id="select-car">Select car</button><button id="set-line">Set start/finish</button><button id="reset-laps">Reset laps and timer</button><button id="stop-tracking">Stop tracking</button><button id="voice">Voice: on (iPhone)</button><button id="cancel-selection" hidden>Cancel selection</button></nav>
-<small>Select a stationary car with a tight box, then draw the start/finish line along the tape. The first crossing starts timing; later crossings complete laps. Keep the camera fixed. The iPhone speaks the results.</small>
+<nav><button id="auto-car">Auto detect / reacquire</button><button id="select-car">Manual box</button><button id="set-line">Set start/finish</button><button id="reset-laps">Reset laps and timer</button><button id="stop-tracking">Stop tracking</button><button id="voice">Voice: on (iPhone)</button><button id="cancel-selection" hidden>Cancel selection</button></nav>
+<small>Draw the start/finish line along the tape, then move the car. Detection and reacquisition are automatic; Manual box is an optional fallback. The first crossing starts timing; later crossings complete laps. Keep the camera fixed. The iPhone speaks the results.</small>
 </section><p id="message" role="status"></p><main><section class="viewer" id="viewer"><img id="stream" alt="Live RC track camera" draggable="false"><div id="selection"></div><div id="selection-line"></div></section><aside><h2>LIVE DIAGNOSTICS</h2><dl id="metrics"></dl><h2>CAMERA</h2><p id="camera">Waiting for camera…</p><small>Set camera, exposure and stream quality on the iPhone. Remote settings and original-resolution snapshots arrive in M3.</small></aside></main><footer>Local network only · Single-car tracking and lap timing · No external services. Keep RC Vision open on your iPhone.</footer>
 <script>
 const $=id=>document.getElementById(id);let raceState=null,raceReceived=performance.now(),selectionMode=null,dragStart=null;let reconnectTimer,lastSeen=Date.now(),lastTimestamp=null,failures=0,streamStarted=Date.now();
@@ -23,7 +23,7 @@ function updateRace(){
  $('lap-count').textContent=lap.completedLaps;
  $('lap-state').textContent=lap.message;
  $('lap-times').textContent='Last: '+formatTime(lap.lastLapSeconds)+' · Best: '+formatTime(lap.bestLapSeconds);
- $('tracking-state').textContent='Tracking: '+(raceState.car?.state||'off')+(raceState.car?.state==='tracking'&&!raceState.fresh?' · waiting for frames':'');
+ $('tracking-state').textContent='Tracking: '+(raceState.car?.state==='waitingForLine'?'Set start/finish line':raceState.car?.state||'off')+(raceState.car?.state==='tracking'&&!raceState.fresh?' · waiting for frames':'');
  $('voice').textContent='Voice: '+(lap.voiceEnabled?'on':'off')+' (iPhone)';
 }
 function tick(){
@@ -36,6 +36,7 @@ async function command(payload){
  catch(error){$('message').textContent='Tracking command failed: '+error.message;return false}
 }
 function selectMode(mode){selectionMode=mode;dragStart=null;$('viewer').classList.toggle('selecting',!!mode);$('stream').style.touchAction=mode?'none':'';$('cancel-selection').hidden=!mode;$('selection').style.display='none';$('selection-line').style.display='none';$('message').textContent=mode==='car'?'Drag a tight box around the stationary car.':mode==='line'?'Drag along the start/finish tape, across the driving lane.':''}
+$('auto-car').onclick=async()=>{if(await command({action:'auto'}))selectMode(null)};
 $('select-car').onclick=()=>selectMode('car');$('set-line').onclick=()=>selectMode('line');$('cancel-selection').onclick=()=>selectMode(null);
 $('reset-laps').onclick=()=>command({action:'reset'});
 $('stop-tracking').onclick=async()=>{if(await command({action:'stop'}))selectMode(null)};

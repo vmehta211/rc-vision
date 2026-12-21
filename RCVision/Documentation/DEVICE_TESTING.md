@@ -41,3 +41,12 @@ Repeat shorter exploratory runs with 4K capture and 60 FPS where offered. Record
 - Wiggle near the line, cross outside an endpoint and reverse across it: no duplicate completed laps. Test occlusion; the box must hide and no unseen crossing should be synthesized.
 - Change camera/capture format or rotate after calibration: the line/race should clear. Verify reselecting a lost car breaks crossing continuity; reset if a crossing was missed.
 - Observe tracking FPS/processing milliseconds and thermal state during a sustained run. Compare automatic crossing times against visual frame review before treating lap times as measured performance.
+
+## Automatic acquisition / recovery
+
+- Mount the camera, set the start/finish tape line, and move the car near it. Verify a green box appears without drawing a car box, before the first timed crossing.
+- Stop the car and resume; Vision should keep following it. Briefly obscure the car, then drive away from the occluder: the box should hide and automatically return without manual selection.
+- Verify automatic recovery around the full track, not only near the initial gate. Confirm elapsed lap time continues, but no crossing is invented across an unseen interval.
+- Stop tracking, then use Auto detect or set a new line; acquisition should rearm. Background/foreground the app and verify automatic search resumes.
+- Check parked vehicles, reflections and small camera vibration do not steal the initial target. Keep people and other moving objects out of the driving area; multiple moving cars are not supported identity tracking.
+- Observe tracking FPS/CPU/thermal behavior using the optimized Release build. Use Manual box as fallback for a stationary or low-contrast vehicle.
