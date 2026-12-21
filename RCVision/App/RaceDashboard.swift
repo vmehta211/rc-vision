@@ -31,6 +31,7 @@ struct TapeCalibrationControls: View {
     let race: RaceTrackingConsumer
     let editOuter: () -> Void
     let editInfield: () -> Void
+    let editLine: () -> Void
     var body: some View {
         TimelineView(.periodic(from:.now,by:0.2)) { _ in
             let tape = race.viewState().snapshot.tape
@@ -45,9 +46,10 @@ struct TapeCalibrationControls: View {
                     HStack {
                         Button("Edit detected outline",action:editOuter)
                         Button("Edit detected infield",action:editInfield)
+                        Button("Edit detected start/finish",action:editLine)
                     }.font(.caption)
                 }
-                Text("One-time setup from blue tape. Show the entire course, keep the camera fixed, then review the cyan preview before applying. The start/finish line is set separately.").font(.caption).foregroundStyle(.secondary)
+                Text("One-time setup from blue tape. The strip connecting the outer and inner borders is the start/finish. Review cyan boundaries and the pink gate before applying. Applying a gate resets laps to practice. Ambiguous strips can be selected manually.").font(.caption).foregroundStyle(.secondary)
             }
         }
     }

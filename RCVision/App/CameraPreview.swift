@@ -2,7 +2,7 @@ import SwiftUI
 import AVFoundation
 import RCVisionCore
 
-enum PreviewSelectionMode { case none, car, finishLine, boundary, infield, detectedBoundary, detectedInfield }
+enum PreviewSelectionMode { case none, car, finishLine, boundary, infield, detectedBoundary, detectedInfield, detectedFinishLine }
 
 struct CameraPreview: UIViewRepresentable {
     let session: AVCaptureSession
@@ -38,7 +38,7 @@ final class PreviewSurface: UIView, UIGestureRecognizerDelegate {
             guard oldValue != selectionMode else { return }
             dragStart = nil
             draftBox = selectionMode == .car ? stateProvider().visibleBox : nil
-            draftLine = selectionMode == .finishLine ? stateProvider().snapshot.lap.line : nil
+            draftLine = selectionMode == .detectedFinishLine ? stateProvider().snapshot.tape.proposal?.startFinish : selectionMode == .finishLine ? stateProvider().snapshot.lap.line : nil
             draftPoints = selectionMode == .detectedBoundary ? stateProvider().snapshot.tape.proposal?.outer.points ?? [] : selectionMode == .detectedInfield ? stateProvider().snapshot.tape.proposal?.infield?.points ?? [] : selectionMode == .boundary ? stateProvider().snapshot.boundary.outer?.points ?? [] : selectionMode == .infield ? stateProvider().snapshot.boundary.exclusions.first?.points ?? [] : []
             undoButton.isHidden = !selectingPolygon
             applyButton.isHidden = selectionMode == .none
@@ -49,6 +49,7 @@ final class PreviewSurface: UIView, UIGestureRecognizerDelegate {
     private var draftPoints: [TrackPoint] = []
     private var originalPoints: [TrackPoint] = []
     private let undoButton = UIButton(type:.system)
+    private let proposedLineLayer = CAShapeLayer()
     private let proposalLayer = CAShapeLayer()
     private let boundaryLayer = CAShapeLayer()
     private var draftBox: TrackBox?
@@ -65,7 +66,7 @@ final class PreviewSurface: UIView, UIGestureRecognizerDelegate {
     private var dragStart: TrackPoint?
     override init(frame: CGRect) {
         super.init(frame: frame)
-        for (shape, color) in [(proposalLayer, UIColor.cyan), (boundaryLayer, UIColor.systemOrange), (boxLayer, UIColor.green), (lineLayer, UIColor.yellow), (selectionLayer, UIColor.cyan)] {
+        for (shape, color) in [(proposedLineLayer, UIColor.systemPink), (proposalLayer, UIColor.cyan), (boundaryLayer, UIColor.systemOrange), (boxLayer, UIColor.green), (lineLayer, UIColor.yellow), (selectionLayer, UIColor.cyan)] {
             shape.strokeColor = color.cgColor; shape.fillColor = UIColor.clear.cgColor; shape.lineWidth = 2
             layer.addSublayer(shape)
         }
@@ -94,7 +95,7 @@ final class PreviewSurface: UIView, UIGestureRecognizerDelegate {
     func stopDisplayLink() { displayLink?.invalidate(); displayLink = nil }
     override func layoutSubviews() {
         super.layoutSubviews()
-        for shape in [proposalLayer, boundaryLayer, boxLayer, lineLayer, selectionLayer] { shape.frame = bounds }
+        for shape in [proposedLineLayer, proposalLayer, boundaryLayer, boxLayer, lineLayer, selectionLayer] { shape.frame = bounds }
         guard let interface = window?.windowScene?.interfaceOrientation else { return }
         let orientation: AVCaptureVideoOrientation
         switch interface {
@@ -143,6 +144,9 @@ final class PreviewSurface: UIView, UIGestureRecognizerDelegate {
             }
         }
         proposalLayer.path = proposalPath.cgPath
+        let gatePath = UIBezierPath()
+        if let gate = state.snapshot.tape.proposal?.startFinish { gatePath.move(to:location(gate.a)); gatePath.addLine(to:location(gate.b)) }
+        proposedLineLayer.path = gatePath.cgPath
         boxLayer.strokeColor = (state.fresh && state.snapshot.boundary.isOutside == true ? UIColor.red : UIColor.green).cgColor
         CATransaction.commit()
     }
@@ -156,7 +160,7 @@ final class PreviewSurface: UIView, UIGestureRecognizerDelegate {
             let a = location(TrackPoint(x:box.x,y:box.y)), b = location(TrackPoint(x:box.x+box.width,y:box.y+box.height))
             path.append(UIBezierPath(rect:CGRect(x:a.x,y:a.y,width:b.x-a.x,height:b.y-a.y)))
             handles = boxPoints(box)
-        } else if selectionMode == .finishLine, let line = draftLine {
+        } else if (selectionMode == .finishLine || selectionMode == .detectedFinishLine), let line = draftLine {
             path.move(to:location(line.a)); path.addLine(to:location(line.b))
             handles = [line.a,line.b,TrackPoint(x:(line.a.x+line.b.x)/2,y:(line.a.y+line.b.y)/2)]
         }
@@ -185,7 +189,7 @@ final class PreviewSurface: UIView, UIGestureRecognizerDelegate {
         draftPoints.append(point); refreshDraft()
     }
     @objc private func applySelection() {
-        let command = selectingPolygon ? TrackingCommand(action:selectionMode == .detectedBoundary ? "tapeBoundary" : selectionMode == .detectedInfield ? "tapeInfield" : selectionMode == .boundary ? "boundary" : "infield",polygon:TrackPolygon(points:draftPoints)) : selectionMode == .car ? TrackingCommand(action:"select",box:draftBox) : TrackingCommand(action:"line",line:draftLine)
+        let command = selectingPolygon ? TrackingCommand(action:selectionMode == .detectedBoundary ? "tapeBoundary" : selectionMode == .detectedInfield ? "tapeInfield" : selectionMode == .boundary ? "boundary" : "infield",polygon:TrackPolygon(points:draftPoints)) : selectionMode == .car ? TrackingCommand(action:"select",box:draftBox) : TrackingCommand(action:selectionMode == .detectedFinishLine ? "tapeLine" : "line",line:draftLine)
         if command.isValid { selected(command) }
     }
     @objc private func selectRegion(_ gesture: UIPanGestureRecognizer) {
@@ -219,7 +223,7 @@ final class PreviewSurface: UIView, UIGestureRecognizerDelegate {
             refreshDraft(); if gesture.state == .ended { dragStart = nil }; return
         }
         if gesture.state == .cancelled { draftBox = originalBox; draftLine = originalLine; dragStart = nil; refreshDraft(); return }
-        if selectionMode == .finishLine {
+        if selectionMode == .finishLine || selectionMode == .detectedFinishLine {
             if editHandle >= 0, let line = originalLine {
                 if editHandle == 0 { draftLine = FinishLine(a:point,b:line.b) }
                 else if editHandle == 1 { draftLine = FinishLine(a:line.a,b:point) }

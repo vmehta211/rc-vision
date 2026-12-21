@@ -81,6 +81,15 @@ Date: 2026-12-20 (America/Los_Angeles).
 - Installed/launched over Wi-Fi at **20:23 PST**. On the actual iPhone live view, an explicit scan produced a **28-vertex outer** and **30-vertex infield** in **186.54 ms**; snapshot visually checked. Active boundaries remained unchanged, leaving the cyan proposal for user review. This is one observed calibration duration, not a sustained performance benchmark. Camera capture and local debug recording remain active.
 - Live preview still has an outward detail near the blue basket and small details around parked trucks. The detector proposes color/contour geometry, not semantic track reconstruction. Review/edit such points before applying. Start/finish remains separate, and there are still no time penalties.
 
+## Cross-track start/finish verification
+
+- **40 tests pass**, including horizontal/diagonal bridge detection with pixel aspect ratio, rejection of borders/floating marks/broken strips, ambiguity from two cross-strips, staged gate editing and combined application without prematurely starting a timer. Existing capture-clock lap, moving-car, bounds, recording and HTTP tests still pass.
+- From the course recording, the proposed gate connects normalized points approximately **(0.29058, 0.18664)** and **(0.37801, 0.23727)**. Pink overlay visually checked against the visible cross-strip.
+- Replay of all **788 frames**, using only the detected gate and detected boundaries, yields practice confirmation at **1.8667 s**, timed start confirmation at **14.0050 s**, and one timed lap of **10.37486 s**, ending at interpolated capture PTS **24.34840 s**. There are **zero observed-outside incidents**. The small difference from earlier timing reflects automatic gate placement, not a penalty.
+- Clean optimized iOS build, strict signature check and Wi-Fi install/launch pass at **20:35 PST**. The actual live iPhone scan found gate endpoints approximately **(0.30691, 0.08996)** to **(0.38368, 0.13423)** in **182.52 ms** including course calibration. The live snapshot's pink gate was visually checked; it remains a proposal awaiting Use detected track. The current view differs from the earlier recording, hence different normalized coordinates.
+- Browser fixture check exercised the missing-infield/manual-gate fallback caused by a moving object obscuring a border: drew/adjusted a proposed gate, saved it without activating timing, then applied the combined setup and confirmed the waiting-for-practice state. Direct mDNS browser navigation was unavailable in the in-app browser; actual-phone requests and snapshots were verified through the LAN API.
+- These are one-shot calibration and replay checks. Real-course timing accuracy, audible cues and native handle ergonomics still require physical testing. No time penalties are applied.
+
 ## Known limitations
 
 - M1/M2 prototype: no authentication/TLS, remote settings write, full-resolution snapshot, full-resolution production recording, full calibration, automatic multi-car tracking or drift scoring. No WebRTC/HLS.

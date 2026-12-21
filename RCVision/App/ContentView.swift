@@ -24,7 +24,7 @@ struct ContentView: View {
                 } header: { Text("Physical rear camera") }
                 Section("Car tracking and laps") {
                     RaceDashboard(race: model.race)
-                    TapeCalibrationControls(race:model.race,editOuter:{ selectionMode = .detectedBoundary },editInfield:{ selectionMode = .detectedInfield })
+                    TapeCalibrationControls(race:model.race,editOuter:{ selectionMode = .detectedBoundary },editInfield:{ selectionMode = .detectedInfield },editLine:{ selectionMode = .detectedFinishLine })
                     HStack {
                         Button("Auto detect car") { model.race.command(TrackingCommand(action: "auto")); selectionMode = .none }.buttonStyle(.bordered)
                         Button("Manual box") { selectionMode = .car }.buttonStyle(.bordered)

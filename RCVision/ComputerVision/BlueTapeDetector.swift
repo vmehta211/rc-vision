@@ -7,6 +7,7 @@ import Vision
 public struct TapeProposal: Codable {
     public var outer: TrackPolygon
     public var infield: TrackPolygon?
+    public var startFinish: FinishLine?
     public let timestamp: Double
     public let frameWidth: Int
     public let frameHeight: Int
@@ -154,7 +155,12 @@ public final class BlueTapeDetector {
             let proposal = TapeProposal(outer:outer.polygon,infield:inner?.polygon,timestamp:timestamp,frameWidth:sourceWidth,frameHeight:sourceHeight,repairedGapPixels:radius*2)
             if best == nil || outer.area > best!.area*1.15 || (outer.area >= best!.area*0.97 && best!.proposal.infield == nil && proposal.infield != nil) { best = (proposal,outer.area) }
         }
-        if let best { return best.proposal }
+        if let best {
+            var proposal = best.proposal
+            if let infield = proposal.infield { proposal.startFinish = CrossTrackTapeDetector(onDiagnostics:onDiagnostics).detect(blue:blue,width:w,height:h,outer:proposal.outer,infield:infield) }
+            onDiagnostics?("Cross-strip: \(String(describing:proposal.startFinish))")
+            return proposal
+        }
         throw TapeError.openOutline
     }
     /// Remove small outward branches attached through a narrow neck (e.g. a blue basket

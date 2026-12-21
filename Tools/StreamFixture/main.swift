@@ -42,6 +42,7 @@ timer.setEventHandler {
                 course = tape.cropped(to:edge).composited(over:course)
             }
         }
+        course = tape.cropped(to:CGRect(x:20,y:235,width:200,height:4)).composited(over:course)
         let image = subject.composited(over:course)
         guard let pixelBuffer else { return }
         context.render(image, to: pixelBuffer)

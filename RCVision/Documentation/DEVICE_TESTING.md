@@ -72,8 +72,15 @@ Repeat shorter exploratory runs with 4K capture and 60 FPS where offered. Record
 ## Automatic blue tape
 
 - Before driving, mount the phone with the entire course visible. Tap Detect blue tape in native and browser interfaces. Verify cyan outer/infield previews and spoken result; orange active boundaries must remain unchanged until Use detected track.
-- Edit detected vertices/center and Apply selection to save the draft. Discard must preserve the active course. Use detected track must apply both outer and infield together without changing lap timing. Set the start/finish gate separately.
+- Edit detected vertices/center and Apply selection to save the draft. Discard must preserve the active course. Use detected track must apply both outer and infield together without changing lap timing. Verify the detected cross-strip gate too; use the manual fallback if absent or ambiguous.
 - Inspect irregular points around parked trucks, the blue basket/furniture, shadows and hidden tape. Edit these areas before activating. Move occluders when practical and re-detect; do not accept an inferred large hidden track section.
 - Test no tape, solid blue objects, clipped/open course outlines and warm lighting. Failure must give actionable feedback, preserve current boundaries and leave manual setup available. One closed outline may legitimately produce no infield; add one through Edit detected infield if needed.
 - Rotate/change capture mode after detection: proposals must clear. Move the phone only before calibration; translation without orientation change is not automatically detected.
 - Check debug `blueTapeDetection` and `raceFrame.tape`: proposed polygons, source capture PTS/dimensions, processingMS and bounded repair reach. Verify no repeated scan during normal racing, then drive two legal laps and intentional departures to check false/missed alerts.
+
+## Cross-strip gate
+
+- Detect blue tape with the cross-cutting strip fully visible. Verify the pink proposed gate follows the actual strip, not a border ribbon. Use detected track should activate it in yellow and reset to waiting for a new practice circuit. First crossing begins practice, the next starts timed lap 1, then completed timed laps are announced.
+- Before activation, use Edit detected start/finish, drag either endpoint or its center, and Apply selection. This must change only the proposal. Discard preserves the active race; Use detected track applies the final gate/course together. Verify both browser and native editing.
+- Hide/break the cross-strip, show only borders, or add a competing strip. There should be no automatic unique gate when evidence is insufficient/ambiguous. Manual selection remains available, and boundary-only application should retain an existing manual gate.
+- Compare frame-level capture timestamps with the detected gate overlay. Auto placement can differ from an earlier manually placed gate, so recorded durations need not match to the hundredth. Review the line before use; no physical timing accuracy claim follows from displayed precision.

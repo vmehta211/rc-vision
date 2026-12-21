@@ -26,6 +26,15 @@ public enum TrackingOverlay {
                 }
             }
         }
+        if let gate = tape?.proposal?.startFinish {
+            let a = CGPoint(x:extent.minX+gate.a.x*extent.width,y:extent.minY+(1-gate.a.y)*extent.height)
+            let b = CGPoint(x:extent.minX+gate.b.x*extent.width,y:extent.minY+(1-gate.b.y)*extent.height)
+            let segment = CIImage(color:CIColor(red:1,green:0.15,blue:0.85,alpha:1))
+                .cropped(to:CGRect(x:0,y:-thickness,width:hypot(b.x-a.x,b.y-a.y),height:thickness*2))
+                .transformed(by:CGAffineTransform(rotationAngle:atan2(b.y-a.y,b.x-a.x)))
+                .transformed(by:CGAffineTransform(translationX:a.x,y:a.y))
+            output = segment.composited(over:output).cropped(to:extent)
+        }
         if let line {
             let a = CGPoint(x: extent.minX + line.a.x * extent.width, y: extent.minY + (1 - line.a.y) * extent.height)
             let b = CGPoint(x: extent.minX + line.b.x * extent.width, y: extent.minY + (1 - line.b.y) * extent.height)

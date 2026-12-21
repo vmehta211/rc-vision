@@ -48,11 +48,11 @@ final class RaceTrackingConsumer: FrameConsumer {
             engine.apply(command)
             if let data = try? JSONEncoder().encode(command), let fields = (try? JSONSerialization.jsonObject(with:data)) as? [String:Any] { recorder?.log("command", fields:fields) }
             if ["line","auto","select","stop","reset"].contains(command.action) { announcedTracking = false; trackingLostAt = nil }
-            if ["stop", "reset", "line"].contains(command.action) || (command.action == "voice" && command.enabled == false) { onSilence() }
+            if ["stop", "reset", "line", "applyTape"].contains(command.action) || (command.action == "voice" && command.enabled == false) { onSilence() }
             lock.lock(); display.snapshot = engine.snapshot; lock.unlock()
             switch command.action {
             case "detectTape": announce("Looking for blue tape. Keep the camera fixed.")
-            case "applyTape": if engine.snapshot.tape.status == "applied" { announce("Detected track applied. Out of bounds alerts are ready.") }
+            case "applyTape": if engine.snapshot.tape.status == "applied" { announce(engine.snapshot.tape.message) }
             case "boundary": announce("Track outline updated. Out of bounds alerts are ready.")
             case "infield": announce("Infield no drive area updated.")
             case "clearBoundary": announce("Track boundary alerts cleared.")

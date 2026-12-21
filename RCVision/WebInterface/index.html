@@ -5,8 +5,8 @@
 </style></head><body><header><h1>RC VISION <small>/ live camera</small></h1><span class="pill" id="state">Connecting</span></header><nav><button id="fullscreen">Fullscreen</button><a class="button" href="/snapshot" target="_blank" rel="noopener">Open snapshot</a><button id="retry">Reconnect</button></nav><section class="race" aria-label="Lap timing">
 <div class="race-numbers"><span><small>COMPLETED LAPS</small><strong id="lap-count">0</strong></span><span><small id="lap-state">Set the start/finish line</small><strong id="lap-clock">0.00 s</strong></span></div>
 <small id="lap-times">Last: — · Best: —</small><small id="tracking-state">Tracking: off</small><small id="tape-state">Detect blue tape to suggest track boundaries</small><small id="bounds-state">Bounds: set track outline · no penalties</small>
-<nav><button id="auto-car">Auto detect / reacquire</button><button id="select-car">Manual box</button><button id="set-line">Set start/finish</button><button id="detect-tape">Detect blue tape</button><button id="use-tape" hidden>Use detected track</button><button id="discard-tape" hidden>Discard detection</button><button id="edit-tape-outer" hidden>Edit detected outline</button><button id="edit-tape-inner" hidden>Edit detected infield</button><button id="set-boundary">Track outline</button><button id="set-infield">Infield area</button><button id="clear-boundary">Clear boundaries</button><button id="clear-infield">Clear infield</button><button id="buzzer">Buzzer: on (iPhone)</button><button id="test-buzzer">Test buzzer</button><button id="reset-laps">Reset laps and timer</button><button id="stop-tracking">Stop tracking</button><button id="voice">Voice: on (iPhone)</button><button id="undo-point" hidden>Undo point</button><button id="apply-selection" hidden>Apply selection</button><button id="cancel-selection" hidden>Cancel selection</button></nav>
-<small>Draw the start/finish line along the tape, then move the car. Detection and reacquisition are automatic; Manual box is an optional fallback. The first crossing starts an untimed practice lap; the next crossing starts timed lap 1. Drag cyan handles to adjust selections, then Apply. Optional: mark the outer course outline and the infield no drive area. Tap points in order, drag to adjust, then Apply. Orange boundaries and a red car box show out of bounds. The iPhone buzzes once per observed excursion; no time penalty yet. Keep the camera fixed. The iPhone speaks the results.</small>
+<nav><button id="auto-car">Auto detect / reacquire</button><button id="select-car">Manual box</button><button id="set-line">Set start/finish</button><button id="detect-tape">Detect blue tape</button><button id="use-tape" hidden>Use detected track</button><button id="discard-tape" hidden>Discard detection</button><button id="edit-tape-outer" hidden>Edit detected outline</button><button id="edit-tape-inner" hidden>Edit detected infield</button><button id="edit-tape-line" hidden>Edit detected start/finish</button><button id="set-boundary">Track outline</button><button id="set-infield">Infield area</button><button id="clear-boundary">Clear boundaries</button><button id="clear-infield">Clear infield</button><button id="buzzer">Buzzer: on (iPhone)</button><button id="test-buzzer">Test buzzer</button><button id="reset-laps">Reset laps and timer</button><button id="stop-tracking">Stop tracking</button><button id="voice">Voice: on (iPhone)</button><button id="undo-point" hidden>Undo point</button><button id="apply-selection" hidden>Apply selection</button><button id="cancel-selection" hidden>Cancel selection</button></nav>
+<small>Detect blue tape to suggest the borders and the cross-track start/finish strip. Review cyan boundaries and the pink gate, then Use detected track. Applying a detected gate restarts practice; unclear or multiple strips need manual selection. Then move the car. Detection and reacquisition are automatic; Manual box is an optional fallback. The first crossing starts an untimed practice lap; the next crossing starts timed lap 1. Drag cyan handles to adjust selections, then Apply. Optional: mark the outer course outline and the infield no drive area. Tap points in order, drag to adjust, then Apply. Orange boundaries and a red car box show out of bounds. The iPhone buzzes once per observed excursion; no time penalty yet. Keep the camera fixed. The iPhone speaks the results.</small>
 </section><p id="message" role="status"></p><main><section class="viewer" id="viewer"><img id="stream" alt="Live RC track camera" draggable="false"><svg id="draft" aria-label="Editable selection" style="position:absolute;pointer-events:none;overflow:visible"></svg></section><aside><h2>LIVE DIAGNOSTICS</h2><dl id="metrics"></dl><h2>DEBUG RECORDINGS</h2><p id="recording-status">Loading…</p><button id="refresh-recordings">Refresh saved files</button><div id="recordings"></div><small>Saved every two minutes, or stop recording on the iPhone to save now. Video and timestamped JSONL logs stay on the iPhone.</small><h2>CAMERA</h2><p id="camera">Waiting for camera…</p><small>Set camera, exposure and stream quality on the iPhone. Remote settings and original-resolution snapshots arrive in M3.</small></aside></main><footer>Local network only · Single-car tracking and lap timing · No external services. Keep RC Vision open on your iPhone.</footer>
 <script>
 const $=id=>document.getElementById(id);let raceState=null,raceReceived=performance.now(),selectionMode=null,dragStart=null;let reconnectTimer,lastSeen=Date.now(),lastTimestamp=null,failures=0,streamStarted=Date.now();
@@ -24,7 +24,7 @@ function updateRace(){
  $('lap-state').textContent=lap.message;
  $('lap-times').textContent='Last: '+formatTime(lap.lastLapSeconds)+' · Best: '+formatTime(lap.bestLapSeconds);
  $('tracking-state').textContent='Tracking: '+(raceState.car?.state==='waitingForLine'?'Set start/finish line':raceState.car?.state||'off')+(raceState.car?.state==='tracking'&&!raceState.fresh?' · waiting for frames':'');
- const tape=raceState.tape;if(tape){$('tape-state').textContent=tape.message;$('detect-tape').disabled=tape.status==='scanning';for(const id of ['use-tape','discard-tape','edit-tape-outer','edit-tape-inner'])$(id).hidden=!tape.proposal}
+ const tape=raceState.tape;if(tape){$('tape-state').textContent=tape.message;$('detect-tape').disabled=tape.status==='scanning';for(const id of ['use-tape','discard-tape','edit-tape-outer','edit-tape-inner','edit-tape-line'])$(id).hidden=!tape.proposal}
  const bounds=raceState.boundary; if(bounds){$('buzzer').textContent='Buzzer: '+(bounds.buzzerEnabled?'on':'off')+' (iPhone)';$('bounds-state').textContent='Bounds: '+(!bounds.outer?'Set track outline':!raceState.fresh||bounds.isOutside==null?'Waiting for car':bounds.isOutside?'OUT OF BOUNDS':'On track')+' · '+bounds.totalIncidents+' incidents · no penalties';$('bounds-state').style.color=raceState.fresh&&bounds.isOutside?'#ff7979':''}
  $('voice').textContent='Voice: '+(lap.voiceEnabled?'on':'off')+' (iPhone)';
 }
@@ -38,6 +38,7 @@ async function command(payload){
  catch(error){$('message').textContent='Tracking command failed: '+error.message;return false}
 }
 let draft=null,original=null,handle=-1;
+function lineMode(){return selectionMode==='line'||selectionMode==='detectedLine'}
 function polygonMode(){return selectionMode==='boundary'||selectionMode==='infield'||selectionMode==='detectedBoundary'||selectionMode==='detectedInfield'}
 function polygonValid(points){
  if(!points||points.length<3||points.length>32)return false;
@@ -51,7 +52,7 @@ function polygonValid(points){
  return Math.abs(area)/2>=0.0005;
 }
 function selectMode(mode){
- selectionMode=mode;dragStart=null;draft=mode==='detectedBoundary'?structuredClone(raceState?.tape?.proposal?.outer||{points:[]}):mode==='detectedInfield'?structuredClone(raceState?.tape?.proposal?.infield||{points:[]}):mode==='boundary'?structuredClone(raceState?.boundary?.outer||{points:[]}):mode==='infield'?structuredClone(raceState?.boundary?.exclusions?.[0]||{points:[]}):mode==='line'?structuredClone(raceState?.lap?.line||null):mode==='car'?structuredClone(raceState?.car?.box||null):null;
+ selectionMode=mode;dragStart=null;draft=mode==='detectedLine'?structuredClone(raceState?.tape?.proposal?.startFinish||null):mode==='detectedBoundary'?structuredClone(raceState?.tape?.proposal?.outer||{points:[]}):mode==='detectedInfield'?structuredClone(raceState?.tape?.proposal?.infield||{points:[]}):mode==='boundary'?structuredClone(raceState?.boundary?.outer||{points:[]}):mode==='infield'?structuredClone(raceState?.boundary?.exclusions?.[0]||{points:[]}):mode==='line'?structuredClone(raceState?.lap?.line||null):mode==='car'?structuredClone(raceState?.car?.box||null):null;
  $('viewer').classList.toggle('selecting',!!mode);$('stream').style.touchAction=mode?'none':'';
  $('undo-point').hidden=!polygonMode();$('cancel-selection').hidden=!mode;$('apply-selection').hidden=!mode;
  $('message').textContent=polygonMode()?'Tap 3–32 points around the outline in order, avoiding crossed edges. Drag vertices or center to adjust, then Apply.':mode?'Draw, then drag endpoints/corners or the center handle to adjust. Apply when ready. Click outside the handles to redraw.':'';drawDraft();
@@ -61,28 +62,28 @@ $('select-car').onclick=()=>selectMode('car');$('set-line').onclick=()=>selectMo
 $('detect-tape').onclick=async()=>{if(await command({action:'detectTape'}))selectMode(null)};
 $('use-tape').onclick=async()=>{if(await command({action:'applyTape'}))selectMode(null)};
 $('discard-tape').onclick=async()=>{if(await command({action:'cancelTape'}))selectMode(null)};
-$('edit-tape-outer').onclick=()=>selectMode('detectedBoundary');$('edit-tape-inner').onclick=()=>selectMode('detectedInfield');
+$('edit-tape-outer').onclick=()=>selectMode('detectedBoundary');$('edit-tape-inner').onclick=()=>selectMode('detectedInfield');$('edit-tape-line').onclick=()=>selectMode('detectedLine');
 $('set-boundary').onclick=()=>selectMode('boundary');$('set-infield').onclick=()=>selectMode('infield');
 $('clear-boundary').onclick=async()=>{if(await command({action:'clearBoundary'}))selectMode(null)};
 $('clear-infield').onclick=async()=>{if(await command({action:'clearInfield'}))selectMode(null)};
 $('undo-point').onclick=()=>{if(polygonMode()&&draft?.points?.length){draft.points.pop();drawDraft()}};
 $('buzzer').onclick=()=>command({action:'buzzer',enabled:!(raceState?.boundary?.buzzerEnabled??true)});
 $('test-buzzer').onclick=()=>command({action:'testBuzzer'});
-$('apply-selection').onclick=async()=>{if(!validDraft())return;if(await command(polygonMode()?{action:selectionMode==='detectedBoundary'?'tapeBoundary':selectionMode==='detectedInfield'?'tapeInfield':selectionMode,polygon:draft}:selectionMode==='line'?{action:'line',line:draft}:{action:'select',box:draft}))selectMode(null)};
+$('apply-selection').onclick=async()=>{if(!validDraft())return;if(await command(polygonMode()?{action:selectionMode==='detectedBoundary'?'tapeBoundary':selectionMode==='detectedInfield'?'tapeInfield':selectionMode,polygon:draft}:lineMode()?{action:selectionMode==='detectedLine'?'tapeLine':'line',line:draft}:{action:'select',box:draft}))selectMode(null)};
 $('reset-laps').onclick=()=>command({action:'reset'});
 $('stop-tracking').onclick=async()=>{if(await command({action:'stop'}))selectMode(null)};
 $('voice').onclick=()=>command({action:'voice',enabled:!(raceState?.lap?.voiceEnabled??true)});
 function videoRect(){const r=$('stream').getBoundingClientRect(),image=$('stream'),scale=Math.min(r.width/image.naturalWidth,r.height/image.naturalHeight);return {x:r.x+(r.width-image.naturalWidth*scale)/2,y:r.y+(r.height-image.naturalHeight*scale)/2,width:image.naturalWidth*scale,height:image.naturalHeight*scale}}
 function point(event,clamp=false){const r=videoRect();if(!r.width||!r.height)return null;let x=(event.clientX-r.x)/r.width,y=(event.clientY-r.y)/r.height;if(!clamp&&(x<0||x>1||y<0||y>1))return null;return {x:Math.max(0,Math.min(1,x)),y:Math.max(0,Math.min(1,y))}}
-function handles(d=draft){if(!d)return [];if(polygonMode()){const ps=d.points||[];return ps.length<3?ps:[...ps,{x:ps.reduce((s,p)=>s+p.x,0)/ps.length,y:ps.reduce((s,p)=>s+p.y,0)/ps.length}]}return selectionMode==='line'?[d.a,d.b,{x:(d.a.x+d.b.x)/2,y:(d.a.y+d.b.y)/2}]:[{x:d.x,y:d.y},{x:d.x+d.width,y:d.y},{x:d.x+d.width,y:d.y+d.height},{x:d.x,y:d.y+d.height},{x:d.x+d.width/2,y:d.y+d.height/2}]}
-function validDraft(){if(!draft)return false;if(polygonMode())return polygonValid(draft.points);if(selectionMode==='line')return Math.hypot(draft.a.x-draft.b.x,draft.a.y-draft.b.y)>=0.03;return draft.width>=0.005&&draft.height>=0.005&&draft.width<=0.8&&draft.height<=0.8}
+function handles(d=draft){if(!d)return [];if(polygonMode()){const ps=d.points||[];return ps.length<3?ps:[...ps,{x:ps.reduce((s,p)=>s+p.x,0)/ps.length,y:ps.reduce((s,p)=>s+p.y,0)/ps.length}]}return lineMode()?[d.a,d.b,{x:(d.a.x+d.b.x)/2,y:(d.a.y+d.b.y)/2}]:[{x:d.x,y:d.y},{x:d.x+d.width,y:d.y},{x:d.x+d.width,y:d.y+d.height},{x:d.x,y:d.y+d.height},{x:d.x+d.width/2,y:d.y+d.height/2}]}
+function validDraft(){if(!draft)return false;if(polygonMode())return polygonValid(draft.points);if(lineMode())return Math.hypot(draft.a.x-draft.b.x,draft.a.y-draft.b.y)>=0.03;return draft.width>=0.005&&draft.height>=0.005&&draft.width<=0.8&&draft.height<=0.8}
 function drawDraft(){
  const svg=$('draft'),r=videoRect(),v=$('viewer').getBoundingClientRect();svg.replaceChildren();$('apply-selection').disabled=!validDraft();
  if(!selectionMode||!draft||!r.width)return;
  Object.assign(svg.style,{left:(r.x-v.x)+'px',top:(r.y-v.y)+'px',width:r.width+'px',height:r.height+'px'});
  svg.setAttribute('viewBox','0 0 '+r.width+' '+r.height);
- const shape=document.createElementNS('http://www.w3.org/2000/svg',polygonMode()?'polygon':selectionMode==='line'?'line':'rect');
- const attrs=polygonMode()?{points:draft.points.map(p=>p.x*r.width+','+p.y*r.height).join(' ')}:selectionMode==='line'?{x1:draft.a.x*r.width,y1:draft.a.y*r.height,x2:draft.b.x*r.width,y2:draft.b.y*r.height}:{x:draft.x*r.width,y:draft.y*r.height,width:draft.width*r.width,height:draft.height*r.height};
+ const shape=document.createElementNS('http://www.w3.org/2000/svg',polygonMode()?'polygon':lineMode()?'line':'rect');
+ const attrs=polygonMode()?{points:draft.points.map(p=>p.x*r.width+','+p.y*r.height).join(' ')}:lineMode()?{x1:draft.a.x*r.width,y1:draft.a.y*r.height,x2:draft.b.x*r.width,y2:draft.b.y*r.height}:{x:draft.x*r.width,y:draft.y*r.height,width:draft.width*r.width,height:draft.height*r.height};
  for(const [k,value]of Object.entries({...attrs,stroke:'#69e8ff','stroke-width':2,fill:'none'}))shape.setAttribute(k,value);svg.append(shape);
  for(const p of handles()){const c=document.createElementNS('http://www.w3.org/2000/svg','circle');for(const [k,value]of Object.entries({cx:p.x*r.width,cy:p.y*r.height,r:8,fill:'#10222f',stroke:'#69e8ff','stroke-width':2}))c.setAttribute(k,value);svg.append(c)}
 }
@@ -99,7 +100,7 @@ $('viewer').onpointermove=event=>{
   const ps=original.points;
   if(handle<ps.length){draft=structuredClone(original);draft.points[handle]=p}
   else{const dx=Math.max(-Math.min(...ps.map(p=>p.x)),Math.min(1-Math.max(...ps.map(p=>p.x)),p.x-s.x)),dy=Math.max(-Math.min(...ps.map(p=>p.y)),Math.min(1-Math.max(...ps.map(p=>p.y)),p.y-s.y));draft={points:ps.map(p=>({x:p.x+dx,y:p.y+dy}))}}
- }else if(selectionMode==='line'){
+ }else if(lineMode()){
   if(handle===0)draft={a:p,b:original.b};else if(handle===1)draft={a:original.a,b:p};
   else if(handle===2){const dx=Math.max(-Math.min(original.a.x,original.b.x),Math.min(1-Math.max(original.a.x,original.b.x),p.x-s.x)),dy=Math.max(-Math.min(original.a.y,original.b.y),Math.min(1-Math.max(original.a.y,original.b.y),p.y-s.y));draft={a:{x:original.a.x+dx,y:original.a.y+dy},b:{x:original.b.x+dx,y:original.b.y+dy}}}
   else draft={a:s,b:p};

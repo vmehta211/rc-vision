@@ -24,18 +24,22 @@ public final class RaceEngine {
         switch command.action {
         case "auto": tracker.startAutomatic(); timer.breakContinuity(); car = nil
         case "select": tracker.select(command.box!); timer.breakContinuity(); car = nil
-        case "line": boundaries.reset(); timer.setLine(command.line!); tracker.setStartLine(command.line!); car = nil
+        case "line": if tape.proposal != nil { tape.proposal?.startFinish = command.line! }; boundaries.reset(); timer.setLine(command.line!); tracker.setStartLine(command.line!); car = nil
         case "reset": boundaries.reset(); timer.reset(); tracker.startAutomatic(); car = nil
         case "stop": tracker.stop(); timer.suspend(); car = nil
         case "detectTape": tape = TapeScanSnapshot(); tape.status = "scanning"; tape.message = "Looking for closed blue tape outlines…"
         case "cancelTape": tape = TapeScanSnapshot()
         case "tapeBoundary": if tape.proposal != nil { tape.proposal?.outer = command.polygon! }
+        case "tapeLine": if tape.proposal != nil { tape.proposal?.startFinish = command.line! }
         case "tapeInfield": if tape.proposal != nil { tape.proposal?.infield = command.polygon! }
         case "applyTape":
             if let proposal = tape.proposal {
+                if let line = proposal.startFinish {
+                    timer.setLine(line); tracker.setStartLine(line); boundaries.reset(); car = nil
+                }
                 boundaries.setOuter(proposal.outer); boundaries.clearExclusions()
                 if let infield = proposal.infield { boundaries.setExclusion(infield) }
-                tape.proposal = nil; tape.status = "applied"; tape.message = "Detected track applied. Boundaries stay fixed until you change them."
+                tape.proposal = nil; tape.status = "applied"; tape.message = proposal.startFinish == nil ? "Detected boundaries applied. Set the start/finish line if needed." : "Detected track and start/finish applied. Cross the line to begin practice."
             }
         case "boundary": boundaries.setOuter(command.polygon!)
         case "infield": boundaries.setExclusion(command.polygon!)
@@ -60,7 +64,7 @@ public final class RaceEngine {
             do {
                 tape.proposal = try tapeDetector.detect(pixelBuffer,timestamp:timestamp)
                 tape.status = "ready"
-                tape.message = tape.proposal?.infield == nil ? "One closed blue outline found. Check that it is the outer edge; add an infield if needed, then use detected track." : "Outer edge and infield found. Review or adjust the cyan outlines, then use detected track."
+                tape.message = tape.proposal?.startFinish != nil ? "Track boundaries and cross-track start/finish found. Review cyan outlines and the pink gate, then use detected track. Applying the gate resets laps to practice." : tape.proposal?.infield == nil ? "One closed blue outline found. Check that it is the outer edge; add an infield if needed, then use detected track." : "Outer edge and infield found. Cross-strip is unclear or ambiguous; set start/finish manually, or edit the detected start/finish before applying."
             } catch {
                 tape.status = "failed"; tape.message = error.localizedDescription
             }
