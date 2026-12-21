@@ -32,6 +32,14 @@ Annotated streaming is limited to the tracking rate (up to 30 FPS, reduced under
 
 This is one-car tracking, not multi-vehicle identity tracking or full track calibration. Start/finish selection and race history are session-local. Set up again after relaunch.
 
+## Out-of-bounds buzzer
+
+Choose **Track outline** in the native app or browser. Tap 3–32 points around the outer course in order; the outline can be concave. Drag vertices or the center handle to adjust, use **Undo point** to remove the last vertex, then **Apply selection**. For a loop, use **Infield area** to mark the inner no-drive region the same way. The current version supports one editable infield polygon. Crossed or degenerate outlines cannot be applied. Clear either the infield or all boundaries as needed. Camera/format/orientation changes clear geometry; set up again after relaunch.
+
+Orange lines show the boundaries. The tracked **car center** must be clearly outside the perimeter or inside the infield for **0.12 seconds** before the iPhone plays a short double buzzer. A small edge uncertainty band suppresses jitter. The box turns red outside; the dashboard shows the incident total. A continuous excursion buzzes once, with **0.25 seconds clearly back inside** required to rearm. Missing tracking is unknown, and cannot finish the outside confirmation interval. Reacquiring an already-counted excursion does not double count it.
+
+**Test buzzer** checks the phone sound at your current volume. The buzzer has its own on/off toggle, independent of spoken cues. Incidents are still logged when muted. Debug logs include the first outside observation's capture PTS, position, practice/timed phase and timed lap number; this is an observed-outside timestamp, not an interpolated wheel/tape crossing. Reset clears incidents along with lap history, keeping boundary geometry. **No time penalty is applied yet.**
+
 ## Debug video and logs
 
 Recording starts automatically while RC Vision is active. It saves silent H.264 MOV video (up to 1280-pixel long edge / 15 FPS) from unmodified camera frames, independently of the stream. JSONL logs include capture timestamps, frame-to-host-clock mapping, boxes/confidence, practice/lap state, acquisition/loss events, requested spoken cues, commands and device diagnostics. `videoTimeZeroCapturePTS` maps MOV time zero to the original capture clock. Audio cues are played on the phone; microphone audio is not recorded.
@@ -66,7 +74,7 @@ The browser has live preview, fullscreen when available, snapshot, reconnect, di
 | `GET /api/recordings` | Debug status and finalized video/log download links |
 | `GET /recordings/<name>` | Bounded 64 KiB streaming download of a finalized, allowlisted file |
 | `GET /api/tracking` | Tracking box and lap state |
-| `POST /api/tracking` | JSON automatic detection, optional manual box, line, reset, stop and voice controls |
+| `POST /api/tracking` | JSON detection, car/line/polygon selection, boundary clearing, buzzer/test, reset, stop and voice controls |
 | `POST /api/camera/settings` | 405; remote configuration is M3 |
 
 HTTP is restricted to Wi-Fi in the iPhone app, with no router changes. M1/M2 has **no authentication or TLS**: use a trusted private network. PIN/token access is M4. Up to 16 sockets (including ordinary HTTP requests) are allowed; two concurrent streams are covered by automated socket tests. Ten-second request/stalled-send timeouts and an 8 KiB header limit bound resource use. No HTTP/2, chunked request bodies, CORS or keep-alive API connections. Tracking commands accept at most 2 KiB of JSON; content type and browser Origin are validated. Camera settings remain read-only remotely.

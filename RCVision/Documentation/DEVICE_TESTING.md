@@ -59,3 +59,12 @@ Repeat shorter exploratory runs with 4K capture and 60 FPS where offered. Record
 - Record at least two minutes; verify completed MOV/JSONL pairs appear in browser downloads and Files. Stop recording to finalize immediately; share the latest pair natively. Background/foreground and change camera mode; verify each saved segment plays.
 - Compare MOV relative time with JSONL capture PTS using `videoTimeZeroCapturePTS`. Review box/confidence, loss/acquisition, race state, commands, requested cue and thermal logs against the raw frames. Confirm microphone audio is absent and video has no overlays.
 - Test low-storage/failure handling without filling a personal phone; export/remove only app debug files explicitly selected in Files. Observe memory/CPU/thermal during a full moving-car session. Brief idle-camera checks do not replace the sustained benchmark.
+
+## Out-of-bounds alerts
+
+- On the fixed camera view, mark an outer outline and optional infield using 3–32 ordered points. Move a vertex and center, undo a point, cancel and re-open to verify edits are only committed by Apply. Try a crossed polygon; Apply must remain unavailable or the API must reject it. Verify native/browser alignment after stream resizing.
+- Tap Test buzzer on the phone and browser. Check volume and the actual audio route. Buzzer mute is independent of spoken race cues. Verify a test does not increment incidents.
+- Drive outside the outer perimeter and cut through the infield. Expect a double buzz once after sustained outside observation, a red box and one logged incident. Stay outside: no repeated buzz. Return clearly inside for 0.25 seconds, then exit again: a second incident.
+- Wiggle at the tape: edge uncertainty and 0.12-second dwell should suppress jitter. Detection uses car center, so merely putting a wheel over the tape does not necessarily trigger it. Brief departures under the dwell threshold are intentionally ignored.
+- Lose/reacquire tracking during an excursion. Unknown frames must not complete dwell, and an already-counted excursion must not be counted again until confirmed return inside. Check reset preserves boundaries and clears counts; rotation clears boundaries.
+- Verify practice incidents have phase practice with no timed lap number, and timed incidents identify the proper lap. Download logs and verify `outOfBounds` records carry capture PTS/point/phase/lap plus `penaltyApplied: false`. Completed lap times and best time must remain unchanged by alerts.

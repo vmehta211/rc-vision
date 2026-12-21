@@ -11,3 +11,5 @@
 - Record measured results separately from targets; sustained iPhone testing is mandatory before claiming performance.
 
 - Automatic acquisition uses the finish-line area first; recovery uses the last car position/appearance. Treat this as motion-based single-car detection, not a trained semantic classifier. Mark acquisitions and break lap continuity across loss. Require ongoing motion evidence and travel; high Vision confidence is insufficient for a parked vehicle. The first complete circuit is untimed practice, learning size and a bounded route prior before timed laps. Keep recordings and logs bounded independently from capture/tracking; preserve capture PTS and video-zero mapping. Keep the luma history bounded; deploy optimized device builds for CV performance.
+
+- Out-of-bounds uses tracked car center, a validated simple outer polygon and optional infield. Debounce observed outside/inside states, bound incident history, preserve the excursion latch across lost tracking, and never infer missing crossings. Buzzer state is independent of spoken audio. Log phase/lap/capture PTS but do not apply time penalties until explicitly requested.

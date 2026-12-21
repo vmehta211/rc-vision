@@ -39,7 +39,7 @@ timer.setEventHandler {
         guard let pixelBuffer else { return }
         context.render(image, to: pixelBuffer)
         let result = engine.process(pixelBuffer, timestamp: time)
-        let annotated = TrackingOverlay.draw(on: image, box: result.snapshot.car?.box, line: result.snapshot.lap.line)
+        let annotated = TrackingOverlay.draw(on: image, box: result.snapshot.car?.box, line: result.snapshot.lap.line, boundary:result.snapshot.boundary)
         if let jpeg = context.jpegRepresentation(of: annotated, colorSpace: colorSpace, options: [:]) {
             metrics.add("capture"); metrics.add("stream")
             server.publish(EncodedFrame(jpeg: jpeg, timestamp: time))

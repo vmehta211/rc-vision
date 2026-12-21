@@ -3,12 +3,26 @@ import CoreImage
 
 public enum TrackingOverlay {
     /// Applies only to the encoding image; original capture buffers stay untouched.
-    public static func draw(on image: CIImage, box: TrackBox?, line: FinishLine?) -> CIImage {
+    public static func draw(on image: CIImage, box: TrackBox?, line: FinishLine?, boundary: BoundarySnapshot? = nil) -> CIImage {
         let extent = image.extent
         let thickness = max(2, extent.width / 480)
         var output = image
         func strip(_ rect: CGRect, color: CIColor) {
             output = CIImage(color: color).cropped(to: rect.intersection(extent)).composited(over: output)
+        }
+        if let boundary {
+            for polygon in ([boundary.outer].compactMap { $0 } + boundary.exclusions) {
+                for i in polygon.points.indices {
+                    let a = polygon.points[i], b = polygon.points[(i+1)%polygon.points.count]
+                    let x = extent.minX+a.x*extent.width, y = extent.minY+(1-a.y)*extent.height
+                    let dx = (b.x-a.x)*extent.width, dy = (a.y-b.y)*extent.height
+                    let segment = CIImage(color:CIColor(red:1,green:0.35,blue:0.05,alpha:0.85))
+                        .cropped(to:CGRect(x:0,y:-thickness/2,width:hypot(dx,dy),height:thickness))
+                        .transformed(by:CGAffineTransform(rotationAngle:atan2(dy,dx)))
+                        .transformed(by:CGAffineTransform(translationX:x,y:y))
+                    output = segment.composited(over:output).cropped(to:extent)
+                }
+            }
         }
         if let line {
             let a = CGPoint(x: extent.minX + line.a.x * extent.width, y: extent.minY + (1 - line.a.y) * extent.height)
@@ -20,7 +34,7 @@ public enum TrackingOverlay {
         }
         if let box, box.isValid {
             let rect = CGRect(x:extent.minX + box.x * extent.width,y:extent.minY + (1-box.y-box.height) * extent.height,width:box.width * extent.width,height:box.height * extent.height)
-            let color = CIColor(red:0,green:1,blue:0.15,alpha:1)
+            let color = boundary?.isOutside == true ? CIColor(red:1,green:0,blue:0,alpha:1) : CIColor(red:0,green:1,blue:0.15,alpha:1)
             strip(CGRect(x:rect.minX,y:rect.minY,width:rect.width,height:thickness),color:color)
             strip(CGRect(x:rect.minX,y:rect.maxY-thickness,width:rect.width,height:thickness),color:color)
             strip(CGRect(x:rect.minX,y:rect.minY,width:thickness,height:rect.height),color:color)

@@ -47,6 +47,9 @@ while let sample = output.copyNextSampleBuffer() {
         }
         let result = engine.process(input, timestamp: time)
         frames.append(result.snapshot)
+        if let incident = result.boundaryEvent, let fields = try? JSONSerialization.jsonObject(with:JSONEncoder().encode(incident)) {
+            events.append(["event":"outOfBounds","incident":fields])
+        }
         if let event = result.event {
             switch event {
             case .practiceStarted: events.append(["event": "practiceStarted", "time": time])

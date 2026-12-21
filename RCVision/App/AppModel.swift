@@ -64,6 +64,7 @@ final class AppModel: ObservableObject {
         distributor.add(encoder)
         let race = race
         encoder.frameProvider = { race.streamingFrame(for: $0) }
+        race.onBuzzer = { [weak self] in DispatchQueue.main.async { self?.announcer.buzz() } }
         race.onSilence = { [weak self] in DispatchQueue.main.async { self?.announcer.stop() } }
         race.onAnnouncement = { [weak self] text in DispatchQueue.main.async { self?.announcer.say(text) } }
         let server = server, store = store

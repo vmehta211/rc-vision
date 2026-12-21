@@ -44,14 +44,18 @@ public struct TrackingCommand: Codable {
     public let action: String
     public let box: TrackBox?
     public let line: FinishLine?
+    public let polygon: TrackPolygon?
     public let enabled: Bool?
-    public init(action: String, box: TrackBox? = nil, line: FinishLine? = nil, enabled: Bool? = nil) {
-        self.action = action; self.box = box; self.line = line; self.enabled = enabled
+    public init(action: String, box: TrackBox? = nil, line: FinishLine? = nil, enabled: Bool? = nil, polygon: TrackPolygon? = nil) {
+        self.action = action; self.box = box; self.line = line; self.enabled = enabled; self.polygon = polygon
     }
     public var isValid: Bool {
         switch action {
         case "select": return box?.isValid == true
         case "line": return line?.isValid == true
+        case "boundary", "infield": return polygon?.isValid == true
+        case "clearBoundary", "clearInfield", "testBuzzer": return true
+        case "buzzer": return enabled != nil
         case "auto", "stop", "reset": return true
         case "voice": return enabled != nil
         default: return false

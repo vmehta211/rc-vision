@@ -63,6 +63,15 @@ Date: 2026-12-20 (America/Los_Angeles).
 - On-device automatic two-minute segment finalized and both files downloaded over Wi-Fi: **120.040 s**, **1280×720 H.264**, **1,800 frames**, **60,370,789 bytes**. The **972,543-byte JSONL** contains **3,727 records**, including 1,800 strictly increasing video capture timestamps matching the MOV frame count and a capture-PTS/video-zero mapping. This was an idle-camera recording with tracking waiting for a line. A final build with recording failure handling refinements was installed and launched over the local network at **19:50 PST**.
 - Real-course audio, native handle ergonomics and discrimination around the parked truck still require physical user testing. Motion-based priors cannot guarantee semantic identity if multiple objects move.
 
+## Out-of-bounds buzzer verification
+
+- **32 tests pass**, including concave containment, self-intersection/degenerate/out-of-range polygons, outside confirmation, one incident per excursion, stable reentry, infield cuts, edge jitter, tracking gaps/reacquisition, practice phase attribution and bounded incident history.
+- Replayed 788 source frames with a deliberately tight test perimeter excluding the left part of the course. It emitted exactly two observed-outside incidents: **2.4683 s during practice**, then **14.3050 s on timed lap 1**. These are test-boundary incidents, not claims that the user crossed the physical tape.
+- Timed result remains **10.352985543157148 s**, ending at **24.289515133842755 s**: completed-lap JSON exactly matches the same replay with no boundaries. No time penalties are applied. Replay under parallel fixture load took about **38.9 s** on the Intel Mac.
+- Browser fixture checks: tapped four outline vertices, dragged a vertex after drawing, applied the polygon, and confirmed boundary status. The separate buzzer toggle changed to off while voice remained on. Infield draft/cancel preserves existing configuration.
+- Clean optimized iOS build and strict code-signature verification pass. Installed and launched on the iPhone over paired local-network transport at **20:00 PST**. Live HTTP exposes boundary state and accepts **Test buzzer** with 202; camera and debug recording remain active. Test requests do not count as excursions.
+- On-device audio audibility, native polygon handle ergonomics and false alerts near actual track tape require physical testing on the course. This feature detects observed center excursions with a short dwell, not exact wheel/tape crossings.
+
 ## Known limitations
 
 - M1/M2 prototype: no authentication/TLS, remote settings write, full-resolution snapshot, full-resolution production recording, full calibration, automatic multi-car tracking or drift scoring. No WebRTC/HLS.

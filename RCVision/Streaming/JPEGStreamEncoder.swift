@@ -21,7 +21,7 @@ final class JPEGStreamEncoder: StreamEncoder {
     private var lastSeenPTS: CMTime?
     private var accepting = false
     private let lock = NSLock()
-    var frameProvider: (TimestampedFrame) -> (frame: TimestampedFrame, box: TrackBox?, line: FinishLine?) = { ($0, nil, nil) }
+    var frameProvider: (TimestampedFrame) -> (frame: TimestampedFrame, box: TrackBox?, line: FinishLine?, boundary: BoundarySnapshot) = { ($0, nil, nil, RaceEngine().snapshot.boundary) }
     var onFrame: (EncodedFrame) -> Void = { _ in }
 
     init(metrics: Metrics) {
@@ -68,7 +68,7 @@ final class JPEGStreamEncoder: StreamEncoder {
             let image = CIImage(cvPixelBuffer: frame.pixelBuffer)
             let scale = min(1, CGFloat(width) / max(image.extent.width, image.extent.height))
             let resized = image.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
-            let annotated = TrackingOverlay.draw(on: resized, box: packet.box, line: packet.line)
+            let annotated = TrackingOverlay.draw(on: resized, box: packet.box, line: packet.line, boundary:packet.boundary)
             let encodingStart = ProcessInfo.processInfo.systemUptime
             guard let jpeg = context.jpegRepresentation(of: annotated, colorSpace: colorSpace, options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: configuration.quality]) else { metrics.add("dropped"); return }
             let done = ProcessInfo.processInfo.systemUptime

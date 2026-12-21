@@ -29,14 +29,24 @@ struct ContentView: View {
                         Button("Manual box") { selectionMode = .car }.buttonStyle(.bordered)
                         Button("Set start/finish") { selectionMode = .finishLine }.buttonStyle(.bordered)
                     }
+                    HStack {
+                        Button("Track outline") { selectionMode = .boundary }.buttonStyle(.bordered)
+                        Button("Infield area") { selectionMode = .infield }.buttonStyle(.bordered)
+                        Button("Test buzzer") { model.race.command(TrackingCommand(action:"testBuzzer")) }.buttonStyle(.bordered)
+                    }
+                    HStack {
+                        Button("Clear boundaries") { selectionMode = .none; model.race.command(TrackingCommand(action:"clearBoundary")) }
+                        Button("Clear infield") { selectionMode = .none; model.race.command(TrackingCommand(action:"clearInfield")) }
+                    }.font(.caption)
                     if selectionMode != .none {
-                        Text(selectionMode == .car ? "Draw a box, then drag its corners or center to adjust. Tap Apply in the preview." : "Draw a line, then drag its endpoints or center to adjust. Tap Apply in the preview.").foregroundStyle(.cyan)
+                        Text(selectionMode == .boundary || selectionMode == .infield ? "Tap 3–32 points around the outline in order. Drag points or the center to adjust, Undo point to remove the last point, then Apply. Avoid crossed edges." : selectionMode == .car ? "Draw a box, then drag its corners or center to adjust. Tap Apply in the preview." : "Draw a line, then drag its endpoints or center to adjust. Tap Apply in the preview.").foregroundStyle(.cyan)
                         Button("Cancel selection") { selectionMode = .none }
                     }
                     HStack {
                         Button("Reset laps and timer") { model.race.command(TrackingCommand(action: "reset")) }.buttonStyle(.bordered)
                         Button("Stop tracking") { model.race.command(TrackingCommand(action: "stop")); selectionMode = .none }.buttonStyle(.bordered)
                     }
+                    Text("Optional boundaries: mark the outer course outline and the infield no drive area. A buzzer sounds once per excursion when the tracked car’s center is clearly outside for at least 0.12 seconds. Orange lines show boundaries; a red box marks outside. Incidents are logged; lap times have no penalty yet.").font(.caption).foregroundStyle(.secondary)
                     Text("Set the line and move the car. The first crossing begins an untimed practice lap to learn the moving vehicle; the next crossing starts timed lap 1. Parked vehicles are rejected. Detection, loss, practice and lap results have audio cues. Reset repeats practice. Keep the camera fixed.").font(.caption).foregroundStyle(.secondary)
                 }
                 Section("Debug video and logs") {

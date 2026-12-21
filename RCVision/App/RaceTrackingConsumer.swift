@@ -32,6 +32,7 @@ final class RaceTrackingConsumer: FrameConsumer {
         recorder?.log("audioCueRequested", timestamp:engine.snapshot.car?.timestamp, fields:["text":text,"voiceEnabled":engine.snapshot.lap.voiceEnabled])
         if engine.snapshot.lap.voiceEnabled { onAnnouncement(text) }
     }
+    var onBuzzer: () -> Void = {}
     var onSilence: () -> Void = {}
     private var lastOfferedTimestamp = -Double.infinity
     var onAnnouncement: (String) -> Void = { _ in }
@@ -50,6 +51,11 @@ final class RaceTrackingConsumer: FrameConsumer {
             if ["stop", "reset", "line"].contains(command.action) || (command.action == "voice" && command.enabled == false) { onSilence() }
             lock.lock(); display.snapshot = engine.snapshot; lock.unlock()
             switch command.action {
+            case "boundary": announce("Track outline updated. Out of bounds alerts are ready.")
+            case "infield": announce("Infield no drive area updated.")
+            case "clearBoundary": announce("Track boundary alerts cleared.")
+            case "clearInfield": announce("Infield area cleared.")
+            case "testBuzzer": recorder?.log("buzzerTest"); onBuzzer()
             case "reset": announce("Lap counter reset. Cross the line to start a new practice lap.")
             case "line": announce("Start finish line ready. Move the car toward the line. First lap is practice.")
             case "auto": announce(engine.snapshot.lap.line == nil ? "Set the start finish line. The first lap will be practice." : "Searching for the moving car.")
@@ -115,6 +121,14 @@ final class RaceTrackingConsumer: FrameConsumer {
                             announcedTracking = false
                         }
                     }
+                    if let incident = result.boundaryEvent {
+                        if let data = try? JSONEncoder().encode(incident), var fields = (try? JSONSerialization.jsonObject(with:data)) as? [String:Any] {
+                            fields["penaltyApplied"] = false
+                            fields["buzzerEnabled"] = result.snapshot.boundary.buzzerEnabled
+                            recorder?.log("outOfBounds",timestamp:incident.timestamp,fields:fields)
+                        }
+                        if result.snapshot.boundary.buzzerEnabled { onBuzzer() }
+                    }
                     if let event = result.event {
                         switch event {
                         case .practiceStarted:
@@ -137,14 +151,14 @@ final class RaceTrackingConsumer: FrameConsumer {
         lock.unlock()
     }
     /// Encode a bounded latest analyzed frame with its own box, never an old box on a newer car position.
-    func streamingFrame(for captureFrame: TimestampedFrame) -> (frame: TimestampedFrame, box: TrackBox?, line: FinishLine?) {
+    func streamingFrame(for captureFrame: TimestampedFrame) -> (frame: TimestampedFrame, box: TrackBox?, line: FinishLine?, boundary: BoundarySnapshot) {
         lock.lock(); defer { lock.unlock() }
         let state = display.snapshot
-        guard let analyzed = processedFrame, let car = state.car, car.box != nil else { return (captureFrame, nil, state.lap.line) }
+        guard let analyzed = processedFrame, let car = state.car, car.box != nil else { return (captureFrame, nil, state.lap.line, state.boundary) }
         let age = captureFrame.presentationTime.seconds - car.timestamp
         let matches = car.frameWidth == CVPixelBufferGetWidth(captureFrame.pixelBuffer) && car.frameHeight == CVPixelBufferGetHeight(captureFrame.pixelBuffer)
-        guard matches, (0...0.2).contains(age) else { return (captureFrame, nil, state.lap.line) }
-        return (analyzed, car.box, state.lap.line)
+        guard matches, (0...0.2).contains(age) else { return (captureFrame, nil, state.lap.line, state.boundary) }
+        return (analyzed, car.box, state.lap.line, state.boundary)
     }
     func json() -> [String: Any] {
         let state = viewState()

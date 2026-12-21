@@ -55,3 +55,11 @@ Require moving proposals even for a manual selection, then independently validat
 Speak setup/search, acquisition/stable loss, practice start/completion, timed starts/results/bests, reset/stop and voice state. A short loss debounce and a bounded speech backlog limit chatter; lap results are not interrupted by another cue. Log requested cues and voice-enable state.
 
 Debug recording starts with active capture and saves silent 1280/15 H.264 plus capture-clock JSONL, independent of MJPEG/CV. Bound frame/event work and writer backpressure. Finalize two-minute segments, size changes, explicit stop and background transitions, with a limited background save task. Retain local files up to the storage guard, expose finalized allowlisted downloads in 64 KiB chunks, and allow native sharing/Files management. Full-resolution recording and authenticated access remain separate milestones.
+
+## Out-of-bounds alert increment
+
+Add `TrackPolygon` validation/containment (including concave simple polygons) and an independent `TrackBoundaryMonitor` in the shared RaceEngine. Configure an outer polygon and optional single editable infield polygon through the same bounded, Origin-checked tracking API. Native/browser tap-to-add drafts support vertex/center dragging, undo and explicit Apply/Cancel. Show orange outlines, red off-course boxes, live state and total incidents.
+
+Use confidently tracked car center with a 0.003 normalized edge band and 0.12 seconds of observed outside dwell. Emit once per excursion and require 0.25 seconds of observed inside dwell to rearm. Break pending confirmation across missing observations/PTS gaps; keep the episode latch across reacquisition to avoid duplicate alerts. Log first observed-outside capture PTS and the phase/lap belonging to that sample. Keep 50 recent incidents plus an uncapped count. Reset preserves geometry, rotation/format changes clear it.
+
+Play a locally generated double buzzer using AVAudioPlayer, independently of speech mute, with Test buzzer controls. Log incidents regardless of audio mute. Do not modify LapTimer, measured times, best laps or lap records with penalties in this increment. Replay must prove lap timing is unchanged by configured boundaries.
