@@ -149,6 +149,25 @@ final class AutoDetectionTests: XCTestCase {
         XCTAssertTrue(wasOutside,"An established identity must not be clipped at the boundary")
         XCTAssertEqual(monitor.snapshot.totalIncidents,1,"Masking must not suppress out-of-bounds alerts")
     }
+    func testRecentlyLostCarCanBeReacquiredOutsideThenReturnInside() throws {
+        let outer = TrackPolygon(points:[TrackPoint(x:0.08,y:0.4),TrackPoint(x:0.4,y:0.4),TrackPoint(x:0.4,y:0.8),TrackPoint(x:0.08,y:0.8)])
+        let tracker = CarTracker(); tracker.setDetectionRegion(DetectionRegion(outer:outer))
+        tracker.select(TrackBox(x:0.1,y:0.5,width:0.15,height:0.18))
+        var last:CarObservation?
+        for i in 0..<20 { last = tracker.process(try videoFrame(carX:20+i*2),timestamp:Double(i)/30) }
+        XCTAssertNotNil(last?.box)
+        var recoveredOutside = false, returned = false
+        for i in 0..<9 {
+            last = tracker.process(try videoFrame(carX:62+i),timestamp:1+Double(i)/30)
+            recoveredOutside = recoveredOutside || (last?.acquired == true && last?.box.map { !outer.contains($0.center) } == true)
+        }
+        for i in 0..<20 {
+            last = tracker.process(try videoFrame(carX:70-i*2),timestamp:1.3+Double(i)/30)
+            returned = returned || last?.box.map { outer.contains($0.center) } == true
+        }
+        XCTAssertTrue(recoveredOutside,"Gap recovery may follow the established car just beyond the tape")
+        XCTAssertTrue(returned,"Returning car remains trackable")
+    }
     func testGapsAndInvalidImagesNeverProduceStaleDetection() {
         let detector = MotionCarDetector()
         _ = detector.detect(frame(carX:20),timestamp:1)

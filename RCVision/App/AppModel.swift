@@ -217,7 +217,7 @@ final class AppModel: ObservableObject {
     }
     private func remote(_ command: RemoteControlCommand, reply: @escaping (Bool,String)->Void) {
         guard command.isValid, active else { reply(false,"Keep RC Vision open on the iPhone."); return }
-        func reject(_ message:String) { reply(false,message) }
+        func reject(_ message:String) { recorder.log("deviceCommandRejected",fields:["action":command.action,"message":message]); reply(false,message) }
         switch command.action {
         case "camera":
             guard let option = cameraReport.cameras.first(where:{ $0.id == command.cameraID }), let width = command.width, let height = command.height, let fps = command.fps else { reject("Camera unavailable"); return }
@@ -248,7 +248,9 @@ final class AppModel: ObservableObject {
             recordingEnabled = command.enabled!
             if recordingEnabled { recorder.armAutomatic() } else { recorder.stop() }
         case "saveRecording":
-            guard recordingEnabled else { reject("Recording is stopped; its completed files are listed below."); return }; recorder.saveSegment()
+            let writing = recorder.isRecording
+            recorder.saveSegment()
+            refreshStatus(); reply(true,writing ? "Saving current segment. New activity continues in the next segment." : "No active segment. Completed recordings are already listed below."); return
         case "deleteAllRecordings":
             recorder.deleteAllSaved { deleted,failed in reply(failed == 0,"Deleted \(deleted) saved recordings; \(failed) failed. Active recording is kept.") }; return
         case "deleteRecording":

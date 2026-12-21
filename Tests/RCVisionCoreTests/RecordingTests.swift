@@ -52,6 +52,33 @@ final class RecordingTests: XCTestCase {
         recorder.stop()
     }
 
+    func testSaveSegmentContinuesArmedRecordingAndDisarmFinalizesNextSegment() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:folder) }
+        let recorder = DebugSessionRecorder(directory:folder)
+        var raw:CVPixelBuffer?; CVPixelBufferCreate(kCFAllocatorDefault,160,100,kCVPixelFormatType_32BGRA,nil,&raw)
+        let buffer = try XCTUnwrap(raw)
+        CVPixelBufferLockBaseAddress(buffer,[]); memset(CVPixelBufferGetBaseAddress(buffer),100,CVPixelBufferGetBytesPerRow(buffer)*100); CVPixelBufferUnlockBaseAddress(buffer,[])
+        recorder.saveSegment() // Saving while idle is harmless.
+        recorder.armAutomatic(); recorder.setRaceActive(true)
+        for i in 0..<5 {
+            recorder.offer(buffer,pts:CMTime(seconds:Double(i)/10,preferredTimescale:600),hostTime:ProcessInfo.processInfo.systemUptime)
+            try await Task.sleep(nanoseconds:80_000_000)
+        }
+        recorder.saveSegment()
+        for _ in 0..<60 { if recorder.files().count==2 { break }; try await Task.sleep(nanoseconds:50_000_000) }
+        XCTAssertEqual(recorder.files().count,2); XCTAssertTrue(recorder.isRecording)
+        for i in 5..<10 {
+            recorder.offer(buffer,pts:CMTime(seconds:Double(i)/10,preferredTimescale:600),hostTime:ProcessInfo.processInfo.systemUptime)
+            try await Task.sleep(nanoseconds:80_000_000)
+        }
+        await withCheckedContinuation { continuation in recorder.stop { continuation.resume() } }
+        XCTAssertEqual(recorder.files().count,4); XCTAssertFalse(recorder.isRecording)
+        recorder.saveSegment()
+        await withCheckedContinuation { continuation in recorder.stop { continuation.resume() } }
+        XCTAssertEqual(recorder.files().count,4,"Repeated save/disarm must keep finalized pairs")
+    }
+
     func testOnlyFinalizedRecordingPairsCanBeDeleted() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)

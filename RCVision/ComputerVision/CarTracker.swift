@@ -11,6 +11,7 @@ public struct CarObservation: Codable {
     public let frameHeight: Int
     /// A new acquisition must never synthesize a crossing from a previously lost position.
     public let acquired: Bool
+    public let lossReason: String?
 }
 
 /// Motion acquisition + native Vision tracking for one moving car on a fixed camera.
@@ -23,6 +24,9 @@ public final class CarTracker {
     private var previousTime: Double?
     private var previousSize: (Int, Int)?
     private var state = "searching"
+    private var lossReason:String?
+    private var correction:MotionCandidate?
+    private var correctionCount = 0
     private var automatic = true
     private let detector = MotionCarDetector()
     private var region: DetectionRegion?
@@ -44,7 +48,7 @@ public final class CarTracker {
     private var acquisitionLine: FinishLine?
     public init(stationaryGraceSeconds:Double = 10) { self.stationaryGraceSeconds = max(1,min(30,stationaryGraceSeconds)) }
     public func startAutomatic() {
-        clearTrack(); automatic = true; state = "searching"; seed = nil
+        clearTrack(); lossReason = nil; automatic = true; state = "searching"; seed = nil
         detector.reset(); lastDetectionTime = -.infinity; appearance = nil; lastBox = nil; lastSeenTime = nil
         previousTime = nil; previousSize = nil
         motionAnchor = nil; lastMotionEvidence = -.infinity; wasStationaryHold = false
@@ -61,37 +65,38 @@ public final class CarTracker {
     public func stop() { startAutomatic(); automatic = false; state = "off" }
     private func clearTrack() {
         request = nil; observation = nil; handler = VNSequenceRequestHandler()
-        pendingCandidate = nil; confirmations = 0; motionAnchor = nil; wasStationaryHold = false
+        pendingCandidate = nil; confirmations = 0; correction = nil; correctionCount = 0; motionAnchor = nil; wasStationaryHold = false
     }
-    private func loseTrack() { clearTrack(); state = automatic ? "reacquiring" : "off" }
+    private func loseTrack(_ reason:String) { clearTrack(); lossReason = reason; state = automatic ? "reacquiring" : "off" }
     public func process(_ pixelBuffer: CVPixelBuffer, timestamp: Double, stationaryHold: Bool = false) -> CarObservation {
         let width = CVPixelBufferGetWidth(pixelBuffer), height = CVPixelBufferGetHeight(pixelBuffer)
         func result(_ box: TrackBox? = nil, _ confidence: Double = 0, acquired: Bool = false) -> CarObservation {
-            CarObservation(state: state, box: box, confidence: confidence, timestamp: timestamp, frameWidth: width, frameHeight: height, acquired: acquired)
+            CarObservation(state: state, box: box, confidence: confidence, timestamp: timestamp, frameWidth: width, frameHeight: height, acquired: acquired,lossReason:lossReason)
         }
         guard timestamp.isFinite, automatic else { return result() }
         if let previousSize, previousSize != (width, height) { startAutomatic() }
         if let previousTime, timestamp <= previousTime { return result() }
-        if let previousTime, timestamp - previousTime > 0.3 { loseTrack(); detector.reset(); lastDetectionTime = -.infinity }
+        if let previousTime, timestamp - previousTime > 0.3 { loseTrack("captureGap"); detector.reset(); lastDetectionTime = -.infinity }
         previousTime = timestamp; previousSize = (width, height)
         if observation == nil, seed == nil, acquisitionLine == nil, lastSeenTime == nil {
             state = "waitingForLine"; return result()
         }
         var justAcquired = false
+        let recoveryWindow = lastBox.flatMap { box in lastSeenTime.flatMap { region?.recoveryWindow(for:box,lastSeen:$0,at:timestamp) } }
         let detectionFPS = observation == nil ? 30.0 : 15.0
         let needsDetection = timestamp - lastDetectionTime >= 1.0 / detectionFPS - 0.001
         var candidates: [MotionCandidate] = []
         var image: DetectionImage?
         if needsDetection {
             image = DetectionImage(pixelBuffer: pixelBuffer)
-            if let image { candidates = detector.detect(image, timestamp: timestamp) }
+            if let image { candidates = detector.detect(image, timestamp: timestamp,recoveryWindow:recoveryWindow) }
             lastDetectionTime = timestamp
         }
         if observation == nil, needsDetection {
             let eligible = candidates.filter { candidate in
                 // The configured gate identifies the driving area for the first acquisition,
                 // excluding unrelated motion elsewhere in the room. Reacquisition uses the last car position.
-                if region?.permitsAcquisition(candidate.box) == false { return false }
+                if region?.permitsAcquisition(candidate.box) == false && recoveryWindow?.containsPoint(candidate.box.center) != true { return false }
                 if let seed, hypot(candidate.box.center.x-seed.center.x,candidate.box.center.y-seed.center.y) > max(0.06,max(seed.width,seed.height)) { return false }
                 if seed == nil, lastSeenTime == nil, let line = acquisitionLine {
                     let point = candidate.box.center
@@ -106,11 +111,15 @@ public final class CarTracker {
                     if distance > min(1.5, 0.12 + max(0,timestamp-lastSeenTime)*0.7) { return false }
                 }
                 if let learnedArea, !(0.12...8).contains(candidate.box.width*candidate.box.height/learnedArea) { return false }
-                if calibrated, route.count >= 20,
+                if calibrated, recoveryWindow?.containsPoint(candidate.box.center) != true, route.count >= 20,
                    !route.contains(where: { hypot($0.x-candidate.box.center.x, $0.y-candidate.box.center.y) < 0.12 }) { return false }
                 return true
             }
-            if let candidate = eligible.first {
+            let ordered = eligible.sorted { a,b in
+                guard let lastBox else { return a.score > b.score }
+                return hypot(a.box.center.x-lastBox.center.x,a.box.center.y-lastBox.center.y) < hypot(b.box.center.x-lastBox.center.x,b.box.center.y-lastBox.center.y)
+            }
+            if let candidate = ordered.first {
                 if let previous = pendingCandidate {
                     let distance = hypot(candidate.box.center.x-previous.box.center.x,candidate.box.center.y-previous.box.center.y)
                     let ratio = candidate.box.width*candidate.box.height / (previous.box.width*previous.box.height)
@@ -132,14 +141,33 @@ public final class CarTracker {
         request = activeRequest
         do {
             try handler.perform([activeRequest], on: pixelBuffer, orientation: .up)
-            guard let tracked = activeRequest.results?.first as? VNDetectedObjectObservation,
-                  tracked.confidence >= 0.55 else { loseTrack(); return result() }
-            let box = TrackBox(visionRect: tracked.boundingBox)
-            guard box.isValid else { loseTrack(); return result() }
+            guard let trackedResult = activeRequest.results?.first as? VNDetectedObjectObservation,
+                  trackedResult.confidence >= 0.55 else { loseTrack("visionConfidence"); return result() }
+            var tracked = trackedResult
+            var box = TrackBox(visionRect: tracked.boundingBox)
+            guard box.isValid else { loseTrack("invalidBox"); return result() }
             if !justAcquired, let lastBox, let lastSeenTime {
                 let distance = hypot(box.center.x-lastBox.center.x,box.center.y-lastBox.center.y)
                 let areaRatio = box.width*box.height/(lastBox.width*lastBox.height)
-                guard distance <= 0.02+2*max(0,timestamp-lastSeenTime), (0.25...4).contains(areaRatio) else { loseTrack(); return result() }
+                guard distance <= 0.02+2*max(0,timestamp-lastSeenTime), (0.25...4).contains(areaRatio) else { loseTrack("visionJumpOrScale"); return result() }
+            }
+            // A turn can leave Vision stuck on tape while the car continues nearby.
+            // Require two consecutive, appearance/size/position-matched motion proposals to reseed.
+            if !justAcquired, !stationaryHold, needsDetection, let lastBox, let lastSeenTime {
+                let nearby = candidates.filter {
+                    let ratio = $0.box.width*$0.box.height/(learnedArea ?? (lastBox.width*lastBox.height))
+                    return (0.35...3).contains(ratio) && abs($0.darkness-(appearance ?? $0.darkness)) <= 45 &&
+                        hypot($0.box.center.x-lastBox.center.x,$0.box.center.y-lastBox.center.y) <= min(0.16,0.025+1.5*max(0,timestamp-lastSeenTime))
+                }.min { a,b in hypot(a.box.center.x-lastBox.center.x,a.box.center.y-lastBox.center.y) < hypot(b.box.center.x-lastBox.center.x,b.box.center.y-lastBox.center.y) }
+                if let candidate = nearby, hypot(candidate.box.center.x-box.center.x,candidate.box.center.y-box.center.y) > max(0.015,min(box.width,box.height)*0.65) {
+                    correctionCount = correction.map { hypot($0.box.center.x-candidate.box.center.x,$0.box.center.y-candidate.box.center.y) < 0.10 } == true ? correctionCount+1 : 1
+                    correction = candidate
+                    if correctionCount >= 2 {
+                        tracked = VNDetectedObjectObservation(boundingBox:candidate.box.visionRect); box = candidate.box
+                        handler = VNSequenceRequestHandler(); request = nil; correction = nil; correctionCount = 0
+                        justAcquired = true
+                    }
+                } else { correction = nil; correctionCount = 0 }
             }
             // Vision confidence alone can remain high on a parked truck. Require ongoing
             // independent motion support and measurable travel before keeping a track.
@@ -152,16 +180,16 @@ public final class CarTracker {
             if let anchor = motionAnchor {
                 if hypot(box.center.x-anchor.point.x, box.center.y-anchor.point.y) >= max(0.005, min(box.width,box.height)*0.20) {
                     motionAnchor = (box.center,timestamp)
-                } else if !stationaryHold && timestamp-anchor.time > stationaryGraceSeconds { loseTrack(); return result() }
+                } else if !stationaryHold && timestamp-anchor.time > stationaryGraceSeconds { loseTrack("stationaryTimeout"); return result() }
             } else { motionAnchor = (box.center,timestamp) }
-            guard stationaryHold || timestamp-lastMotionEvidence <= stationaryGraceSeconds else { loseTrack(); return result() }
+            guard stationaryHold || timestamp-lastMotionEvidence <= stationaryGraceSeconds else { loseTrack("motionTimeout"); return result() }
             if !calibrated && !stationaryHold {
                 let area = box.width*box.height
                 learnedArea = learnedArea.map { $0*0.98 + area*0.02 } ?? area
                 if route.count < 576 && !route.contains(where: { hypot($0.x-box.center.x,$0.y-box.center.y)<0.015 }) { route.append(box.center) }
             }
-            self.observation = tracked; state = !stationaryHold && timestamp-lastMotionEvidence > 0.75 ? "holding" : "tracking"; lastBox = box; lastSeenTime = timestamp
+            lossReason = nil; self.observation = tracked; state = !stationaryHold && timestamp-lastMotionEvidence > 0.75 ? "holding" : "tracking"; lastBox = box; lastSeenTime = timestamp
             return result(box, Double(tracked.confidence), acquired: justAcquired)
-        } catch { loseTrack(); return result() }
+        } catch { loseTrack("visionError"); return result() }
     }
 }

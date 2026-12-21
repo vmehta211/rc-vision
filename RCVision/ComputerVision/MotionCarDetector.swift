@@ -58,12 +58,16 @@ public final class MotionCarDetector {
     public private(set) var cameraMoving = false
     public init() {}
     public func reset() { previous = nil; previousTime = nil; cameraMoving = false }
-    public func detect(_ image: DetectionImage, timestamp: Double) -> [MotionCandidate] {
+    public func detect(_ image: DetectionImage, timestamp: Double, recoveryWindow:TrackBox? = nil) -> [MotionCandidate] {
         let w = image.width, h = image.height
         guard w >= 16, h >= 16, image.pixels.count == w*h, timestamp.isFinite else { return [] }
         if regionSize == nil || regionSize! != (w,h) { regionMask = region?.mask(width:w,height:h); regionSize = (w,h) }
         let allowed = regionMask
-        func usable(_ x:Int,_ y:Int) -> Bool { allowed == nil || allowed![y*w+x] != 0 }
+        let recovery = recoveryWindow.map { (Int($0.x*Double(w)),Int($0.y*Double(h)),Int(($0.x+$0.width)*Double(w)),Int(($0.y+$0.height)*Double(h))) }
+        func usable(_ x:Int,_ y:Int) -> Bool {
+            if allowed == nil || allowed![y*w+x] != 0 { return true }
+            return recovery.map { x >= $0.0 && y >= $0.1 && x <= $0.2 && y <= $0.3 } ?? false
+        }
         if let previousTime, timestamp <= previousTime { return [] }
         defer { previous = image; previousTime = timestamp }
         guard let old = previous, old.width == w, old.height == h,
@@ -156,7 +160,7 @@ public final class MotionCarDetector {
             let x = max(0,bodyMinX-padding), y = max(0,bodyMinY-padding)
             let right = min(w,bodyMaxX+padding+1), bottom = min(h,bodyMaxY+padding+1)
             let box = TrackBox(x: Double(x)/Double(w), y: Double(y)/Double(h), width: Double(right-x)/Double(w), height: Double(bottom-y)/Double(h))
-            guard box.isValid, region?.permitsAcquisition(box) != false else { continue }
+            guard box.isValid, region?.permitsAcquisition(box) != false || recoveryWindow?.containsPoint(box.center) == true else { continue }
             let score = Double(contrast) / Double(movingPixels) * (1 + Double(movingPixels)/Double(area)) / sqrt(Double(area))
             candidates.append(MotionCandidate(box: box, score: score, darkness: Double(darkness)/Double(movingPixels)))
         }

@@ -19,6 +19,14 @@ public struct DetectionRegion: Equatable {
         } }
         return inside >= 7
     }
+    /// Only a recently established car can briefly search across a nearby boundary.
+    public func recoveryWindow(for box:TrackBox, lastSeen:Double, at timestamp:Double) -> TrackBox? {
+        guard box.isValid, timestamp.isFinite, lastSeen.isFinite, (0...2).contains(timestamp-lastSeen) else { return nil }
+        let radius = min(0.12,max(0.05,max(box.width,box.height)*2))
+        guard ([outer]+exclusions).contains(where:{ $0.edgeDistance(box.center) <= radius }) else { return nil }
+        let x = max(0,box.center.x-radius), y = max(0,box.center.y-radius)
+        return TrackBox(x:x,y:y,width:min(1,box.center.x+radius)-x,height:min(1,box.center.y+radius)-y)
+    }
     /// Scanline fill once per geometry/image-size change, not per candidate or frame.
     public func mask(width: Int, height: Int) -> [UInt8] {
         guard width > 0, height > 0 else { return [] }
@@ -41,5 +49,11 @@ public struct DetectionRegion: Equatable {
         }
         fill(outer,1); exclusions.forEach { fill($0,0) }
         return pixels
+    }
+}
+
+extension TrackBox {
+    func containsPoint(_ point:TrackPoint) -> Bool {
+        point.x >= x && point.x <= x+width && point.y >= y && point.y <= y+height
     }
 }

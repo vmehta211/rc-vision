@@ -41,6 +41,22 @@ final class DetectionRegionTests: XCTestCase {
         var recording = RecordingActivityMonitor(); let mask = region.mask(width:160,height:100)
         for i in 0..<8 { XCTAssertFalse(recording.observe(scene(foot:i%2 == 0 ? 5 : 25,car:110),timestamp:Double(i)/5,mask:mask),"Outside feet must not start automatic recording") }
     }
+    func testRecoveryWindowIsLocalExpiresAndCanSeeMotionAcrossTape() throws {
+        let region = try XCTUnwrap(DetectionRegion(outer:polygon([(0.5,0.05),(0.98,0.05),(0.98,0.95),(0.5,0.95)])))
+        let known = TrackBox(x:0.48,y:0.55,width:0.06,height:0.08)
+        let window = try XCTUnwrap(region.recoveryWindow(for:known,lastSeen:1,at:1.2))
+        XCTAssertFalse(window.containsPoint(TrackPoint(x:0.15,y:0.6)),"Feet elsewhere remain excluded")
+        XCTAssertNil(region.recoveryWindow(for:known,lastSeen:1,at:3.01))
+        XCTAssertNil(region.recoveryWindow(for:TrackBox(x:0.7,y:0.5,width:0.03,height:0.03),lastSeen:1,at:1.1))
+        let detector = MotionCarDetector(); detector.setRegion(region)
+        _ = detector.detect(scene(foot:5,car:72),timestamp:1,recoveryWindow:window)
+        let candidates = detector.detect(scene(foot:0,car:68),timestamp:1.1,recoveryWindow:window)
+        XCTAssertTrue(candidates.contains { $0.box.center.x < 0.5 },"Known-car motion is visible just outside the tape")
+        XCTAssertTrue(candidates.allSatisfy { $0.box.center.x > 0.35 },"Outside feet cannot consume proposals")
+        let blocked = MotionCarDetector(); blocked.setRegion(region)
+        _ = blocked.detect(scene(foot:5,car:72),timestamp:1)
+        XCTAssertFalse(blocked.detect(scene(foot:0,car:68),timestamp:1.1).contains { $0.box.center.x < 0.5 },"Initial acquisition still obeys track mask")
+    }
     func testLoudAlertUsesFullScaleHeadroomWithoutClipping() throws {
         let data = RaceAlertSound.buzzerWAV()
         XCTAssertEqual(String(decoding:data.prefix(4),as:UTF8.self),"RIFF")

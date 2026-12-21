@@ -24,3 +24,5 @@
 - Reuse saved outer/infield geometry as a cached scanline mask for motion compensation, proposals, acquisition/recovery and idle recording triggers. Outside movement must not consume candidate slots or global-motion statistics. Preserve an established track outside the mask for bounds alerts; validate Vision size/displacement before accepting jumps. Web SVG shades excluded areas; raw camera/debug buffers remain unchanged. Alert level is independent of speech, and speech must resume after the stronger out-of-bounds alert.
 
 - Count each confirmed boundary excursion once per lap using its first outside capture PTS; delayed confirmation can update the preceding completed lap. Keep practice separate, bounded history and session totals, and preserve unknown counts for legacy/unmonitored results.
+
+- A known car may use a bounded local recovery window across a nearby boundary for at most two seconds since its last observation. Initial acquisition and idle recording stay masked. Motion reseeding requires two nearby appearance/size-matched proposals, breaks lap continuity, and never fabricates a box through missing observations. Log tracker loss reasons.
