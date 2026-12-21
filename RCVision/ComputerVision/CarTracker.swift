@@ -12,6 +12,48 @@ public struct CarObservation: Codable {
     /// A new acquisition must never synthesize a crossing from a previously lost position.
     public let acquired: Bool
     public let lossReason: String?
+    public let trackingSource:String?
+    public let visionConfidence:Double?
+}
+
+/// A short bridge between two measured motion proposals belonging to an established car.
+/// Never publishes predicted positions or admits an initial/parked target.
+struct MotionContinuation {
+    private var support:(candidate:MotionCandidate,time:Double)?
+    private var fallbackStart:Double?
+    private var stableVisionFrames = 0
+    mutating func reset() { support = nil; fallbackStart = nil; stableVisionFrames = 0 }
+    private func compatible(_ candidate:MotionCandidate,box:TrackBox,appearance:Double) -> Bool {
+        let ratio = candidate.box.width*candidate.box.height/(box.width*box.height)
+        return candidate.box.isValid && (0.5...2).contains(ratio) && abs(candidate.darkness-appearance) <= 35
+    }
+    mutating func observeVision(box:TrackBox,candidates:[MotionCandidate]?,timestamp:Double,appearance:Double) {
+        stableVisionFrames = min(2,stableVisionFrames+1)
+        if stableVisionFrames >= 2 { fallbackStart = nil }
+        guard let candidates else { return }
+        let radius = min(0.06,max(0.02,max(box.width,box.height)*0.75))
+        let matches = candidates.filter { compatible($0,box:box,appearance:appearance) && hypot($0.box.center.x-box.center.x,$0.box.center.y-box.center.y) <= radius }
+        // Ambiguous nearby motion must not establish an identity bridge.
+        support = matches.count == 1 ? (matches[0],timestamp) : nil
+    }
+    mutating func rescue(candidates:[MotionCandidate],lastBox:TrackBox,lastSeen:Double,timestamp:Double,appearance:Double) -> MotionCandidate? {
+        guard let support, timestamp > support.time, timestamp-support.time <= 0.15,
+              timestamp > lastSeen, timestamp-lastSeen <= 0.10,
+              fallbackStart.map({timestamp-$0 <= 0.25}) ?? true,
+              hypot(support.candidate.box.center.x-lastBox.center.x,support.candidate.box.center.y-lastBox.center.y) <= min(0.06,max(0.025,max(lastBox.width,lastBox.height)*0.9)) else { return nil }
+        let radius = min(0.07,max(0.025,0.012+1.2*(timestamp-lastSeen)))
+        let matches = candidates.filter {
+            guard compatible($0,box:lastBox,appearance:appearance), compatible($0,box:support.candidate.box,appearance:support.candidate.darkness) else { return false }
+            let travel = hypot($0.box.center.x-support.candidate.box.center.x,$0.box.center.y-support.candidate.box.center.y)
+            return hypot($0.box.center.x-lastBox.center.x,$0.box.center.y-lastBox.center.y) <= radius &&
+                travel >= 0.002 && travel <= min(0.08,0.012+1.2*(timestamp-support.time))
+        }
+        guard matches.count == 1 else { return nil }
+        let candidate = matches[0]
+        if fallbackStart == nil { fallbackStart = timestamp }
+        stableVisionFrames = 0; self.support = (candidate,timestamp)
+        return candidate
+    }
 }
 
 /// Motion acquisition + native Vision tracking for one moving car on a fixed camera.
@@ -25,6 +67,7 @@ public final class CarTracker {
     private var previousSize: (Int, Int)?
     private var state = "searching"
     private var lossReason:String?
+    private var continuation = MotionContinuation()
     private var correction:MotionCandidate?
     private var correctionCount = 0
     private var automatic = true
@@ -64,14 +107,16 @@ public final class CarTracker {
     }
     public func stop() { startAutomatic(); automatic = false; state = "off" }
     private func clearTrack() {
-        request = nil; observation = nil; handler = VNSequenceRequestHandler()
+        request = nil; observation = nil; handler = VNSequenceRequestHandler(); continuation.reset()
         pendingCandidate = nil; confirmations = 0; correction = nil; correctionCount = 0; motionAnchor = nil; wasStationaryHold = false
     }
     private func loseTrack(_ reason:String) { clearTrack(); lossReason = reason; state = automatic ? "reacquiring" : "off" }
     public func process(_ pixelBuffer: CVPixelBuffer, timestamp: Double, stationaryHold: Bool = false) -> CarObservation {
         let width = CVPixelBufferGetWidth(pixelBuffer), height = CVPixelBufferGetHeight(pixelBuffer)
+        var measuredVisionConfidence:Double?
+        var trackingSource:String?
         func result(_ box: TrackBox? = nil, _ confidence: Double = 0, acquired: Bool = false) -> CarObservation {
-            CarObservation(state: state, box: box, confidence: confidence, timestamp: timestamp, frameWidth: width, frameHeight: height, acquired: acquired,lossReason:lossReason)
+            CarObservation(state: state, box: box, confidence: confidence, timestamp: timestamp, frameWidth: width, frameHeight: height, acquired: acquired,lossReason:lossReason,trackingSource:trackingSource,visionConfidence:measuredVisionConfidence)
         }
         guard timestamp.isFinite, automatic else { return result() }
         if let previousSize, previousSize != (width, height) { startAutomatic() }
@@ -85,6 +130,7 @@ public final class CarTracker {
         let recoveryWindow = lastBox.flatMap { box in lastSeenTime.flatMap { region?.recoveryWindow(for:box,lastSeen:$0,at:timestamp) } }
         let detectionFPS = observation == nil ? 30.0 : 15.0
         let needsDetection = timestamp - lastDetectionTime >= 1.0 / detectionFPS - 0.001
+        var performedDetection = needsDetection
         var candidates: [MotionCandidate] = []
         var image: DetectionImage?
         if needsDetection {
@@ -141,19 +187,40 @@ public final class CarTracker {
         request = activeRequest
         do {
             try handler.perform([activeRequest], on: pixelBuffer, orientation: .up)
-            guard let trackedResult = activeRequest.results?.first as? VNDetectedObjectObservation,
-                  trackedResult.confidence >= 0.55 else { loseTrack("visionConfidence"); return result() }
-            var tracked = trackedResult
-            var box = TrackBox(visionRect: tracked.boundingBox)
-            guard box.isValid else { loseTrack("invalidBox"); return result() }
-            if !justAcquired, let lastBox, let lastSeenTime {
-                let distance = hypot(box.center.x-lastBox.center.x,box.center.y-lastBox.center.y)
-                let areaRatio = box.width*box.height/(lastBox.width*lastBox.height)
-                guard distance <= 0.02+2*max(0,timestamp-lastSeenTime), (0.25...4).contains(areaRatio) else { loseTrack("visionJumpOrScale"); return result() }
+            let trackedResult = activeRequest.results?.first as? VNDetectedObjectObservation
+            measuredVisionConfidence = trackedResult.map { Double($0.confidence) }
+            var rejectedReason:String?
+            let proposedBox = trackedResult.map { TrackBox(visionRect:$0.boundingBox) }
+            if trackedResult == nil || trackedResult!.confidence < 0.55 { rejectedReason = "visionConfidence" }
+            else if proposedBox?.isValid != true { rejectedReason = "invalidBox" }
+            else if !justAcquired, let lastBox, let lastSeenTime, let proposedBox {
+                let distance = hypot(proposedBox.center.x-lastBox.center.x,proposedBox.center.y-lastBox.center.y)
+                let ratio = proposedBox.width*proposedBox.height/(lastBox.width*lastBox.height)
+                if distance > 0.02+2*max(0,timestamp-lastSeenTime) || !(0.25...4).contains(ratio) { rejectedReason = "visionJumpOrScale" }
+            }
+            var tracked:VNDetectedObjectObservation
+            var box:TrackBox
+            var usedMotionRescue = false
+            if let rejectedReason {
+                // If Vision weakens between scheduled motion scans, measure this frame once now.
+                if !performedDetection, !justAcquired, !stationaryHold {
+                    image = DetectionImage(pixelBuffer:pixelBuffer)
+                    if let image { candidates = detector.detect(image,timestamp:timestamp,recoveryWindow:recoveryWindow) }
+                    lastDetectionTime = timestamp; performedDetection = true
+                }
+                guard !justAcquired, !stationaryHold, let lastBox, let lastSeenTime, let appearance,
+                      let measured = continuation.rescue(candidates:candidates,lastBox:lastBox,lastSeen:lastSeenTime,timestamp:timestamp,appearance:appearance) else {
+                    loseTrack(rejectedReason); return result()
+                }
+                box = measured.box; tracked = VNDetectedObjectObservation(boundingBox:box.visionRect)
+                handler = VNSequenceRequestHandler(); request = nil; usedMotionRescue = true
+                trackingSource = "motion"
+            } else {
+                tracked = trackedResult!; box = proposedBox!; trackingSource = "vision"
             }
             // A turn can leave Vision stuck on tape while the car continues nearby.
             // Require two consecutive, appearance/size/position-matched motion proposals to reseed.
-            if !justAcquired, !stationaryHold, needsDetection, let lastBox, let lastSeenTime {
+            if !usedMotionRescue, !justAcquired, !stationaryHold, performedDetection, let lastBox, let lastSeenTime {
                 let nearby = candidates.filter {
                     let ratio = $0.box.width*$0.box.height/(learnedArea ?? (lastBox.width*lastBox.height))
                     return (0.35...3).contains(ratio) && abs($0.darkness-(appearance ?? $0.darkness)) <= 45 &&
@@ -165,7 +232,7 @@ public final class CarTracker {
                     if correctionCount >= 2 {
                         tracked = VNDetectedObjectObservation(boundingBox:candidate.box.visionRect); box = candidate.box
                         handler = VNSequenceRequestHandler(); request = nil; correction = nil; correctionCount = 0
-                        justAcquired = true
+                        justAcquired = true; trackingSource = "motionCorrection"; continuation.reset()
                     }
                 } else { correction = nil; correctionCount = 0 }
             }
@@ -174,7 +241,7 @@ public final class CarTracker {
             if wasStationaryHold && !stationaryHold { motionAnchor = (box.center,timestamp); lastMotionEvidence = timestamp }
             wasStationaryHold = stationaryHold && !justAcquired
             if justAcquired { motionAnchor = (box.center, timestamp); lastMotionEvidence = timestamp }
-            if needsDetection, candidates.contains(where: {
+            if performedDetection, candidates.contains(where: {
                 hypot($0.box.center.x-box.center.x, $0.box.center.y-box.center.y) < max(0.025, max(box.width, box.height)*0.9)
             }) { lastMotionEvidence = timestamp }
             if let anchor = motionAnchor {
@@ -183,13 +250,14 @@ public final class CarTracker {
                 } else if !stationaryHold && timestamp-anchor.time > stationaryGraceSeconds { loseTrack("stationaryTimeout"); return result() }
             } else { motionAnchor = (box.center,timestamp) }
             guard stationaryHold || timestamp-lastMotionEvidence <= stationaryGraceSeconds else { loseTrack("motionTimeout"); return result() }
-            if !calibrated && !stationaryHold {
+            if !usedMotionRescue { continuation.observeVision(box:box,candidates:performedDetection ? candidates : nil,timestamp:timestamp,appearance:appearance ?? 0) }
+            if !calibrated && !stationaryHold && !usedMotionRescue {
                 let area = box.width*box.height
                 learnedArea = learnedArea.map { $0*0.98 + area*0.02 } ?? area
                 if route.count < 576 && !route.contains(where: { hypot($0.x-box.center.x,$0.y-box.center.y)<0.015 }) { route.append(box.center) }
             }
             lossReason = nil; self.observation = tracked; state = !stationaryHold && timestamp-lastMotionEvidence > 0.75 ? "holding" : "tracking"; lastBox = box; lastSeenTime = timestamp
-            return result(box, Double(tracked.confidence), acquired: justAcquired)
+            return result(box, usedMotionRescue ? measuredVisionConfidence ?? 0 : Double(tracked.confidence), acquired: justAcquired)
         } catch { loseTrack("visionError"); return result() }
     }
 }
