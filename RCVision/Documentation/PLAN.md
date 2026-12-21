@@ -1,0 +1,33 @@
+# RC Vision implementation plan and decisions
+
+## Environment verified 2026-12-20
+
+2019 Intel Mac: macOS 26.7.1, x86_64. Xcode 26.6 (17F113) Universal installed at /Applications/Xcode.app. Swift 6.3.3; iOS device and Simulator SDKs 26.5. First-launch setup completed. Minimum deployment target: iOS 16.0. Swift language mode 5 avoids introducing Swift 6 actor migration into this milestone. No third-party dependencies.
+
+## M1 — native camera
+
+1. Discover physical rear ultra-wide and wide cameras and supported 720p/1080p/4K at 15/30/60 FPS combinations.
+2. Default to physical ultra-wide 1080p/30, show an explicit fallback if absent.
+3. Configure the session on its own serial queue; show an AVCaptureVideoPreviewLayer. Support device orientation, exposure bias/lock, focus and white balance lock, stabilization off/standard where available.
+4. Preserve presentation CMTime and monotonic host arrival time with original CVPixelBuffer. Distribute to independent consumers with a single pending frame each.
+5. Show permission, interruption and runtime error states; stop capture in background, restart on foreground.
+
+## M2 — local streaming
+
+1. Encode JPEG on a serial Core Image/Metal consumer; independent size, FPS and quality. Encode once and fan out immutable data.
+2. Network.framework HTTP/1.x server on Wi-Fi port 8080, configurable in app. Bound headers, socket count, request lifetime and one send in flight per stream.
+3. Bundle a responsive viewer without external scripts, fonts or assets. Serve MJPEG, current-stream snapshots, health and read-only settings/capabilities/status JSON. POST settings is M3.
+4. Display Wi-Fi IPv4 URL and QR code, advertise Bonjour, restart listener after Wi-Fi changes. Pause in background. Include thermal stream throttling as a small reliability safeguard; M4 acceptance remains separate.
+5. Test the portable core on macOS and compile the app for a generic iPhone; document physical acceptance separately.
+
+## Boundaries
+
+Camera capture owns device settings; encoder owns processing frequency; HTTP server owns connections. The UI never processes pixel buffers. Frame consumers receive original buffers and timestamps, making future recording/CV independent of MJPEG. Recording, track calibration and computer vision have reserved directories and design notes only. No tracking limits are imposed by streaming client limits.
+
+Use native Network.framework rather than adding an HTTP dependency. The intentionally small server accepts GET only, closes ordinary HTTP connections, and does not support HTTP/2, TLS, request bodies or remote configuration. It is a trusted LAN prototype; PIN/token authentication is planned for M4. No internet services, router changes or port forwarding.
+
+## Acceptance gates
+
+- Automated: HTTP parsing/framing, configuration validation, bounded mailbox replacement, multiple live socket consumers, snapshot/status/health/resource routes, malformed requests and reconnect.
+- Build: generic iOS device, unsigned, with the installed iOS SDK.
+- Manual: iPhone 12 Pro Max physical ultra-wide, rotation and locks, two separate browser devices, Safari/Chrome/Firefox, 30-minute 1080p/30 benchmark, memory/thermal observation, Wi-Fi loss/rejoin, free provisioning. 4K and 60 FPS are separate experiments, never assumed sustainable.
