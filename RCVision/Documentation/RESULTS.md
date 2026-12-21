@@ -19,7 +19,13 @@ Date: 2026-12-20 (America/Los_Angeles).
 
 ## Physical device
 
-An iPhone 12 Pro Max is connected. Initial installation attempt found no code-signing identity or Apple Account configured in Xcode. Sign-in for free Personal Team provisioning is required before installation. The phone currently runs iOS 27.0.1 and reports Developer Mode disabled, which must be enabled on-device. Device streaming and sustained benchmarks are not yet measured.
+- iPhone 12 Pro Max, iOS 27.0.1; Developer Mode enabled and developer disk image services available.
+- Selected the signed-in Personal Team and generated an Apple Development signing identity and managed provisioning profile using Xcode.
+- Signed Debug device build: passed. Code signature verification: passed.
+- Installation of `com.rcvision.camera`: succeeded via `devicectl`.
+- Launch on the connected iPhone: succeeded via `devicectl` on 2026-12-20 at 18:20 PST.
+- Provisioning profile embedded in this build expires at 2027-12-21 02:20:23 UTC; renewal behavior follows Apple's account/profile policy.
+- Camera/Local Network permissions, actual camera stream and sustained performance still require physical verification. Installation and launch do not establish the 30-minute benchmark.
 
 ## Known limitations
 
