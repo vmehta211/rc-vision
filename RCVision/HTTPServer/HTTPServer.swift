@@ -7,6 +7,8 @@ public final class HTTPServer {
     private final class Client {
         let connection: NWConnection
         var header = Data()
+        var file: FileHandle?
+        var remainingBytes: UInt64 = 0
         var streaming = false
         var sending = false
         var lastProgress = ProcessInfo.processInfo.systemUptime
@@ -24,6 +26,8 @@ public final class HTTPServer {
     public var statusProvider: () -> [String: Any] = { [:] }
     public var capabilitiesProvider: () -> [String: Any] = { [:] }
     public var settingsProvider: () -> [String: Any] = { [:] }
+    public var recordingsProvider: () -> [String: Any] = { [:] }
+    public var recordingFileProvider: (String) -> URL? = { _ in nil }
     public var trackingProvider: () -> [String: Any] = { [:] }
     public var trackingHandler: ((TrackingCommand) -> Void)?
     public var onState: (String) -> Void = { _ in }
@@ -63,7 +67,7 @@ public final class HTTPServer {
     private func stopOnQueue() {
         listener?.cancel(); listener = nil
         timer?.cancel(); timer = nil
-        for client in clients.values { client.connection.cancel() }
+        for client in clients.values { try? client.file?.close(); client.connection.cancel() }
         clients.removeAll(); latest = nil; _ = incoming.take(); metrics.set("clients", 0)
     }
     private func accept(_ connection: NWConnection) {
@@ -76,7 +80,7 @@ public final class HTTPServer {
         connection.start(queue: queue); receive(id)
     }
     private func remove(_ id: UUID) {
-        clients.removeValue(forKey: id)?.connection.cancel()
+        if let client = clients.removeValue(forKey:id) { try? client.file?.close(); client.connection.cancel() }
         metrics.set("clients", Double(clients.values.filter { $0.streaming }.count))
     }
     private func receive(_ id: UUID) {
@@ -93,6 +97,12 @@ public final class HTTPServer {
     private func route(_ request: HTTPRequest, id: UUID) {
         if request.path == "/api/tracking" { tracking(request, id: id); return }
         guard request.method == "GET" else { reply(id, status: "405 Method Not Allowed", text: "Read-only M1/M2 server"); return }
+        if request.path.hasPrefix("/recordings/") {
+            let name = String(request.path.dropFirst("/recordings/".count))
+            guard !name.isEmpty, name.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "-_.".contains($0)) }),
+                  let url = recordingFileProvider(name), url.lastPathComponent == name else { reply(id,status:"404 Not Found",text:"Recording not found"); return }
+            download(url,id:id); return
+        }
         switch request.path {
         case "/":
             guard let page = viewer else { reply(id, status: "500 Internal Server Error", text: "Missing viewer"); return }
@@ -108,12 +118,39 @@ public final class HTTPServer {
         case "/snapshot":
             guard let latest else { reply(id, status: "503 Service Unavailable", text: "Waiting for camera"); return }
             sendResponse(id, type: "image/jpeg", body: latest.jpeg)
+        case "/api/recordings": json(id,object:recordingsProvider())
         case "/api/status": json(id, object: statusProvider().merging(["metrics": metrics.snapshot()]) { _, new in new })
         case "/api/health": json(id, object: ["ok": true, "milestone": "M1/M2"])
         case "/api/camera/capabilities": json(id, object: capabilitiesProvider())
         case "/api/camera/settings": json(id, object: settingsProvider())
         default: reply(id, status: "404 Not Found", text: "Not found")
         }
+    }
+    private func download(_ url: URL, id: UUID) {
+        guard let client = clients[id] else { return }
+        do {
+            let size = try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0
+            client.file = try FileHandle(forReadingFrom:url); client.remainingBytes = UInt64(size)
+            client.sending = true; client.lastProgress = ProcessInfo.processInfo.systemUptime
+            let type = url.pathExtension == "mov" ? "video/quicktime" : "application/x-ndjson"
+            let header = Data("HTTP/1.1 200 OK\r\nContent-Type: \(type)\r\nContent-Disposition: attachment; filename=\"\(url.lastPathComponent)\"\r\nContent-Length: \(size)\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n".utf8)
+            sendFilePart(header,id:id)
+        } catch { reply(id,status:"500 Internal Server Error",text:"Recording unavailable") }
+    }
+    private func sendFilePart(_ data: Data, id: UUID) {
+        guard let client = clients[id] else { return }
+        client.connection.send(content:data,completion:.contentProcessed { [weak self] error in
+            guard let self, self.clients[id] === client else { return }
+            guard error == nil else { self.remove(id); return }
+            self.metrics.add("bytes",Double(data.count)); client.lastProgress = ProcessInfo.processInfo.systemUptime
+            guard client.remainingBytes > 0 else { self.remove(id); return }
+            do {
+                let chunk = try client.file?.read(upToCount:Int(min(65536,client.remainingBytes))) ?? Data()
+                guard !chunk.isEmpty else { self.remove(id); return }
+                client.remainingBytes -= UInt64(chunk.count)
+                self.sendFilePart(chunk,id:id)
+            } catch { self.remove(id) }
+        })
     }
     private func tracking(_ request: HTTPRequest, id: UUID) {
         if request.method == "GET" { json(id, object: trackingProvider()); return }

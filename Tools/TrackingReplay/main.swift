@@ -49,6 +49,7 @@ while let sample = output.copyNextSampleBuffer() {
         frames.append(result.snapshot)
         if let event = result.event {
             switch event {
+            case .practiceStarted: events.append(["event": "practiceStarted", "time": time])
             case .started: events.append(["event": "started", "time": time])
             case .completed(let lap): events.append(["event": "completed", "lap": lap.number, "seconds": lap.seconds, "crossingTimestamp": lap.crossingTimestamp])
             }

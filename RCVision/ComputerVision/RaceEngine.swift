@@ -20,7 +20,7 @@ public final class RaceEngine {
         case "auto": tracker.startAutomatic(); timer.breakContinuity(); car = nil
         case "select": tracker.select(command.box!); timer.breakContinuity(); car = nil
         case "line": timer.setLine(command.line!); tracker.setStartLine(command.line!); car = nil
-        case "reset": timer.reset()
+        case "reset": timer.reset(); tracker.startAutomatic(); car = nil
         case "stop": tracker.stop(); timer.suspend(); car = nil
         case "voice": timer.voiceEnabled = command.enabled!
         default: break
@@ -33,6 +33,7 @@ public final class RaceEngine {
         latestTimestamp = timestamp
         if car?.acquired == true { timer.breakContinuity() }
         let event = timer.observe(car?.box?.center, timestamp: timestamp)
+        if case .started? = event { tracker.finishPractice() }
         return (snapshot, event)
     }
 }

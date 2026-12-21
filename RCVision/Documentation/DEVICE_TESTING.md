@@ -35,8 +35,8 @@ Repeat shorter exploratory runs with 4K capture and 60 FPS where offered. Record
 ## Single-car tracking and spoken laps
 
 - Mount the camera, select a tight box around a stationary car in the native app and separately in the browser; verify green-box alignment in portrait/landscape and with different stream sizes.
-- Draw the start/finish line on the actual cross-track tape. Confirm the first crossing starts lap 1 with count zero and announces it, then two complete circuits produce counts 1 and 2 with spoken lap times.
-- Reset mid-lap: count/history/time should clear, box/line remain, and timing should wait for the next crossing. Stop tracking and background the app: completed history should remain, in-progress lap should cancel, and reselection should be required.
+- Draw the start/finish line on the actual cross-track tape. Confirm first crossing starts untimed practice, second starts timed lap 1 with count zero, then later complete circuits produce counts 1 and 2 with spoken lap times.
+- Reset mid-lap: count/history/time should clear, line remains, moving-car search restarts, and a new practice circuit is required. Stop tracking and background the app: completed history should remain, in-progress lap should cancel, and moving-car reacquisition should be automatic after rearming.
 - Check spoken output with phone volume raised, voice enabled/disabled and any Bluetooth audio routing in use. Confirm the browser voice toggle controls the phone speaker.
 - Wiggle near the line, cross outside an endpoint and reverse across it: no duplicate completed laps. Test occlusion; the box must hide and no unseen crossing should be synthesized.
 - Change camera/capture format or rotate after calibration: the line/race should clear. Verify reselecting a lost car breaks crossing continuity; reset if a crossing was missed.
@@ -45,8 +45,17 @@ Repeat shorter exploratory runs with 4K capture and 60 FPS where offered. Record
 ## Automatic acquisition / recovery
 
 - Mount the camera, set the start/finish tape line, and move the car near it. Verify a green box appears without drawing a car box, before the first timed crossing.
-- Stop the car and resume; Vision should keep following it. Briefly obscure the car, then drive away from the occluder: the box should hide and automatically return without manual selection.
+- Stop the car and resume; the green box should disappear after about 0.75 seconds stationary and return only after movement. Briefly obscure the car, then drive away from the occluder: the box should hide and automatically return without manual selection.
 - Verify automatic recovery around the full track, not only near the initial gate. Confirm elapsed lap time continues, but no crossing is invented across an unseen interval.
 - Stop tracking, then use Auto detect or set a new line; acquisition should rearm. Background/foreground the app and verify automatic search resumes.
 - Check parked vehicles, reflections and small camera vibration do not steal the initial target. Keep people and other moving objects out of the driving area; multiple moving cars are not supported identity tracking.
-- Observe tracking FPS/CPU/thermal behavior using the optimized Release build. Use Manual box as fallback for a stationary or low-contrast vehicle.
+- Observe tracking FPS/CPU/thermal behavior using the optimized Release build. Use Manual box to guide motion acquisition for a low-contrast vehicle; it must still move.
+
+## Editable selections, audio and debug files
+
+- In both native preview and browser, draw a rough car box, resize all four corners, move with its center/interior, then Apply. Edit an existing line by moving either endpoint and its center. Cancel must preserve the active geometry/race. Check letterboxing and rotation; geometry is invalidated on camera orientation changes.
+- Leave another RC truck parked in view. Drive only the intended car, stop it, resume and obscure it. Verify only moving acquisition, stationary release, automatic recovery and debounced acquisition/loss cues. Moving people/another active car remain outside the supported scope.
+- Check practice start/completion, timed lap start/count/time/new-best, reset, stop and voice mute audibility. Confirm first practice circuit never increments timed completed laps. Raise phone volume as appropriate.
+- Record at least two minutes; verify completed MOV/JSONL pairs appear in browser downloads and Files. Stop recording to finalize immediately; share the latest pair natively. Background/foreground and change camera mode; verify each saved segment plays.
+- Compare MOV relative time with JSONL capture PTS using `videoTimeZeroCapturePTS`. Review box/confidence, loss/acquisition, race state, commands, requested cue and thermal logs against the raw frames. Confirm microphone audio is absent and video has no overlays.
+- Test low-storage/failure handling without filling a personal phone; export/remove only app debug files explicitly selected in Files. Observe memory/CPU/thermal during a full moving-car session. Brief idle-camera checks do not replace the sustained benchmark.

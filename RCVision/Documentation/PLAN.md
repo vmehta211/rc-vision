@@ -22,9 +22,9 @@
 
 ## Boundaries
 
-Camera capture owns device settings; encoder owns processing frequency; HTTP server owns connections. The UI never processes pixel buffers. Frame consumers receive original buffers and timestamps, making future recording/CV independent of MJPEG. Recording and full track calibration have reserved directories and design notes. The initial Vision tracker and lap timer share a native RaceEngine with macOS replay. No tracking limits are imposed by streaming client limits.
+Camera capture owns device settings; encoder owns processing frequency; HTTP server owns connections. The UI never processes pixel buffers. Frame consumers receive original buffers and timestamps, making future recording/CV independent of MJPEG. Debug recording is an independent bounded original-frame consumer; full track calibration remains reserved. The initial Vision tracker and lap timer share a native RaceEngine with macOS replay. No tracking limits are imposed by streaming client limits.
 
-Use native Network.framework rather than adding an HTTP dependency. The intentionally small server accepts GET only, closes ordinary HTTP connections, and does not support HTTP/2, TLS, request bodies or remote configuration. It is a trusted LAN prototype; PIN/token authentication is planned for M4. No internet services, router changes or port forwarding.
+Use native Network.framework rather than adding an HTTP dependency. The intentionally small server accepts GET plus bounded JSON POST tracking commands, closes ordinary HTTP connections, and does not support HTTP/2, TLS or remote camera configuration. It is a trusted LAN prototype; PIN/token authentication is planned for M4. No internet services, router changes or port forwarding.
 
 ## Acceptance gates
 
@@ -34,9 +34,9 @@ Use native Network.framework rather than adding an HTTP dependency. The intentio
 
 ## Initial tracking / timing increment
 
-User requested a green box on the live app/stream, followed by a start/finish lap timer, spoken count/time and reset. Implement one manually selected car with native Vision; use normalized top-left coordinates for browser/native selection, and a finite manually drawn tape gate. First crossing arms lap 1; subsequent crossings in the same direction complete laps. Use adjacent capture PTS interpolation with hysteresis and debounce; never bridge lost observations. Use AVSpeechSynthesizer locally on iPhone.
+User requested a green box on the live app/stream, followed by a start/finish lap timer, spoken count/time and reset. Implement one manually selected car with native Vision; use normalized top-left coordinates for browser/native selection, and a finite manually drawn tape gate. Initially the first crossing armed lap 1; the practice-lap increment below supersedes that behavior. Thereafter, subsequent crossings in the same direction complete laps. Use adjacent capture PTS interpolation with hysteresis and debounce; never bridge lost observations. Use AVSpeechSynthesizer locally on iPhone.
 
-Tracking owns its queue, one active frame and one replaceable pending frame. Retain at most one completed analyzed frame for the stream encoder: its box is drawn onto that exact frame, preventing a trailing box on newer pixels. This adds bounded processing latency and caps annotated stream FPS at tracking FPS (30 nominal, 15 serious, 10 critical), independent of capture configuration. Raw capture pixel buffers remain unmodified for future recording. The native preview uses latest-result shape layers. Discard stale or geometrically invalid results. Reset preserves selected car/line; stop/background suspends the current lap but retains completed history. Camera/format/orientation changes invalidate race geometry.
+Tracking owns its queue, one active frame and one replaceable pending frame. Retain at most one completed analyzed frame for the stream encoder: its box is drawn onto that exact frame, preventing a trailing box on newer pixels. This adds bounded processing latency and caps annotated stream FPS at tracking FPS (30 nominal, 15 serious, 10 critical), independent of capture configuration. Raw capture pixel buffers remain unmodified for future recording. The native preview uses latest-result shape layers. Discard stale or geometrically invalid results. Reset preserves the line and restarts practice/acquisition; stop/background suspends the current lap but retains completed history. Camera/format/orientation changes invalidate race geometry.
 
 The only writable web API in this increment is `/api/tracking` (select, line, reset, stop, voice), with bounded JSON requests and browser Origin checks. Camera settings writes remain M3.
 
@@ -45,3 +45,13 @@ The only writable web API in this increment is `/api/tracking` (select, line, re
 Use the existing finish-line calibration as a user-supplied driving-area cue for initial acquisition. Downsample original luma/BGRA frames, compensate small camera shifts and exposure changes, and propose compact moving objects. Pair newly occupied and vacated edges to center a small car correctly. Confirm proposals over time before seeding a reusable Vision tracking request. Keep the manual box as fallback, not a prerequisite.
 
 On confidence loss or missing frames, hide the box, retain a coarse appearance/last-position prior, and reacquire automatically. Break lap-crossing continuity for every acquisition. Keep detection memory bounded to one low-resolution previous frame and per-frame scratch arrays. Initial stationary cars require movement; one-car fixed-camera use is the supported scope. No downloaded models, external backend or third-party dependencies. Verify clean, dropped-frame and occluded-image replays before publishing to the user's GitHub repository.
+
+## Editable selections, moving-car practice and debug recording
+
+Native and browser selections now remain editable drafts: move/resize a box, drag either line endpoint or move the whole line, then Apply or Cancel. Applying line changes resets timing/calibration once, not on every drag sample.
+
+Require moving proposals even for a manual selection, then independently validate Vision with recent motion evidence and displacement. Release stationary tracks after approximately 0.75 seconds. The first crossing starts practice; the next starts timed lap 1. Practice accumulates a bounded route/size prior for later recovery. This remains a single-moving-object heuristic rather than semantic RC detection.
+
+Speak setup/search, acquisition/stable loss, practice start/completion, timed starts/results/bests, reset/stop and voice state. A short loss debounce and a bounded speech backlog limit chatter; lap results are not interrupted by another cue. Log requested cues and voice-enable state.
+
+Debug recording starts with active capture and saves silent 1280/15 H.264 plus capture-clock JSONL, independent of MJPEG/CV. Bound frame/event work and writer backpressure. Finalize two-minute segments, size changes, explicit stop and background transitions, with a limited background save task. Retain local files up to the storage guard, expose finalized allowlisted downloads in 64 KiB chunks, and allow native sharing/Files management. Full-resolution recording and authenticated access remain separate milestones.

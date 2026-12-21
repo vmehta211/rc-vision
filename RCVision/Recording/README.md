@@ -1,3 +1,7 @@
-# Recording extension point (M5)
+# Local debug recording
 
-Implement a FrameConsumer using original TimestampedFrame pixel buffers and presentation CMTime. Use AVAssetWriter/VideoToolbox for hardware H.264/HEVC at capture resolution. Bound writer backpressure; retain original timestamps in a JSON sidecar, track storage and expose downloads through a later authenticated server route. Replay should emit the same timestamped-frame contract used by live capture. No recording implementation exists in M1/M2.
+`DebugSessionRecorder` consumes original camera buffers through an independent bounded mailbox (one active + one pending frame). Core Image scales into an AVAssetWriter pixel-buffer pool; H.264 video is silent, up to 1280 pixels / 15 FPS / 4 Mbps. Capture PTS is preserved; JSONL `videoTimeZeroCapturePTS` maps MOV-relative time to capture time. No MJPEG decoding or modified camera buffers.
+
+Race frames, commands, requested audio cues, acquisition/loss and lap events, frame arrivals/drops, session boundaries and device diagnostics are logged. Log events have a bounded 512-entry pending buffer, with overflow counters. Two-minute segments and size changes finalize asynchronously without blocking capture. Background saving uses a limited iOS background task. Only completed MOV/JSONL pairs are shared; `.complete` markers gate downloads. No microphone capture or audio permission is needed.
+
+Saved data is in Documents/DebugSessions, visible in Files and through native sharing and the trusted-LAN HTTP viewer. HTTP downloads use one 64 KiB chunk in flight, not whole-file loading, with allowlisted finalized names and existing socket/time limits. There is no cloud upload or automatic deletion. Before each segment, stop if debug data is at least 4 GB or free storage is below 512 MB. Prior completed segments survive app termination; the active segment may not survive force-quit. This is debug recording, not the full-resolution M5 pipeline.

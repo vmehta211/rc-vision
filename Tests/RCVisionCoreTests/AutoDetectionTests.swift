@@ -75,6 +75,36 @@ final class AutoDetectionTests: XCTestCase {
         XCTAssertEqual(restarted.snapshot.car?.state,"searching"); XCTAssertNil(restarted.event)
         XCTAssertEqual(restarted.snapshot.lap.completedLaps,0)
     }
+    private func videoFrame(carX: Int) throws -> CVPixelBuffer {
+        let image = frame(carX:carX)
+        var raw: CVPixelBuffer?
+        XCTAssertEqual(CVPixelBufferCreate(kCFAllocatorDefault,image.width,image.height,kCVPixelFormatType_32BGRA,nil,&raw),kCVReturnSuccess)
+        let buffer = try XCTUnwrap(raw)
+        CVPixelBufferLockBaseAddress(buffer,[])
+        let data = CVPixelBufferGetBaseAddress(buffer)!.assumingMemoryBound(to:UInt8.self)
+        let stride = CVPixelBufferGetBytesPerRow(buffer)
+        for y in 0..<image.height { for x in 0..<image.width {
+            let i = y*stride+x*4, value = image.pixels[y*image.width+x]
+            data[i] = value; data[i+1] = value; data[i+2] = value; data[i+3] = 255
+        } }
+        CVPixelBufferUnlockBaseAddress(buffer,[])
+        return buffer
+    }
+    func testManualSelectionStillRequiresMovementAndDropsStationaryTrack() throws {
+        let tracker = CarTracker()
+        tracker.select(TrackBox(x:0.10,y:0.50,width:0.15,height:0.18))
+        for i in 0..<20 { XCTAssertNil(tracker.process(try videoFrame(carX:20),timestamp:Double(i)/30).box,"A selected parked car is not a moving car") }
+        var acquired = false
+        for i in 20..<35 {
+            let observation = tracker.process(try videoFrame(carX:20+(i-20)*2),timestamp:Double(i)/30)
+            acquired = acquired || observation.acquired
+        }
+        XCTAssertTrue(acquired,"Moving vehicle should be acquired without another box")
+        var final: CarObservation?
+        for i in 35..<75 { final = tracker.process(try videoFrame(carX:48),timestamp:Double(i)/30) }
+        XCTAssertNil(final?.box,"Vision must not keep a high-confidence parked track")
+        XCTAssertEqual(final?.state,"reacquiring")
+    }
     func testGapsAndInvalidImagesNeverProduceStaleDetection() {
         let detector = MotionCarDetector()
         _ = detector.detect(frame(carX:20),timestamp:1)

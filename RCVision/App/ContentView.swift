@@ -30,14 +30,22 @@ struct ContentView: View {
                         Button("Set start/finish") { selectionMode = .finishLine }.buttonStyle(.bordered)
                     }
                     if selectionMode != .none {
-                        Text(selectionMode == .car ? "Drag a tight box around the stationary car in the preview above." : "Drag a line across the track, along the start/finish tape.").foregroundStyle(.cyan)
+                        Text(selectionMode == .car ? "Draw a box, then drag its corners or center to adjust. Tap Apply in the preview." : "Draw a line, then drag its endpoints or center to adjust. Tap Apply in the preview.").foregroundStyle(.cyan)
                         Button("Cancel selection") { selectionMode = .none }
                     }
                     HStack {
                         Button("Reset laps and timer") { model.race.command(TrackingCommand(action: "reset")) }.buttonStyle(.bordered)
                         Button("Stop tracking") { model.race.command(TrackingCommand(action: "stop")); selectionMode = .none }.buttonStyle(.bordered)
                     }
-                    Text("Set the line and move the car: detection and reacquisition are automatic. Manual box is an optional fallback. First crossing starts lap 1. Later crossings complete laps and announce the time from the iPhone. Reset waits for another first crossing. You can also set the line in the browser. Keep the camera fixed.").font(.caption).foregroundStyle(.secondary)
+                    Text("Set the line and move the car. The first crossing begins an untimed practice lap to learn the moving vehicle; the next crossing starts timed lap 1. Parked vehicles are rejected. Detection, loss, practice and lap results have audio cues. Reset repeats practice. Keep the camera fixed.").font(.caption).foregroundStyle(.secondary)
+                }
+                Section("Debug video and logs") {
+                    Text(model.recordingStatus)
+                    Button(model.recordingEnabled ? "Stop and save recording" : "Start debug recording") { model.toggleRecording() }
+                    if !model.recordingFiles.isEmpty {
+                        ShareLink(items:Array(model.recordingFiles.prefix(2))) { Label("Share latest video and logs",systemImage:"square.and.arrow.up") }
+                    }
+                    Text("Records locally while this app is active: silent video up to 1280 px / 15 fps and capture-timestamped tracking, lap, audio-cue and device logs. Saves segments every two minutes. Stop to save immediately. Download saved files from the browser or Files → On My iPhone → RC Vision → DebugSessions. Recording stops at 4 GB or low storage; files are kept until you remove them.").font(.caption).foregroundStyle(.secondary)
                 }
                 Section("View on your Wi-Fi network") {
                     Text(model.serverMessage).font(.subheadline)

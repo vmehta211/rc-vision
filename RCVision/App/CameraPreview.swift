@@ -33,7 +33,22 @@ final class PreviewSurface: UIView {
     var orientationChanged: (AVCaptureVideoOrientation) -> Void = { _ in }
     var stateProvider: () -> RaceDisplayState = { RaceDisplayState() }
     var selected: (TrackingCommand) -> Void = { _ in }
-    var selectionMode = PreviewSelectionMode.none { didSet { if selectionMode == .none { dragStart = nil; selectionLayer.path = nil } } }
+    var selectionMode = PreviewSelectionMode.none {
+        didSet {
+            guard oldValue != selectionMode else { return }
+            dragStart = nil
+            draftBox = selectionMode == .car ? stateProvider().visibleBox : nil
+            draftLine = selectionMode == .finishLine ? stateProvider().snapshot.lap.line : nil
+            applyButton.isHidden = selectionMode == .none
+            refreshDraft()
+        }
+    }
+    private var draftBox: TrackBox?
+    private var draftLine: FinishLine?
+    private var originalBox: TrackBox?
+    private var originalLine: FinishLine?
+    private var editHandle = -1
+    private let applyButton = UIButton(type:.system)
     private var lastOrientation: AVCaptureVideoOrientation?
     private let boxLayer = CAShapeLayer()
     private let lineLayer = CAShapeLayer()
@@ -47,6 +62,12 @@ final class PreviewSurface: UIView {
             layer.addSublayer(shape)
         }
         selectionLayer.lineDashPattern = [5, 3]
+        applyButton.setTitle("Apply selection",for:.normal)
+        applyButton.backgroundColor = UIColor.black.withAlphaComponent(0.8)
+        applyButton.tintColor = .cyan; applyButton.layer.cornerRadius = 8
+        applyButton.isHidden = true
+        applyButton.addTarget(self,action:#selector(applySelection),for:.touchUpInside)
+        addSubview(applyButton)
         addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(selectRegion(_:))))
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -71,8 +92,9 @@ final class PreviewSurface: UIView {
         default: orientation = .portrait
         }
         if let connection = preview.connection, connection.isVideoOrientationSupported { connection.videoOrientation = orientation }
-        if lastOrientation != orientation { lastOrientation = orientation; orientationChanged(orientation) }
-        refreshOverlay()
+        if lastOrientation != orientation { if lastOrientation != nil { draftBox = nil; draftLine = nil; dragStart = nil }; lastOrientation = orientation; orientationChanged(orientation) }
+        applyButton.frame = CGRect(x:max(8,bounds.width-158),y:8,width:150,height:40)
+        refreshOverlay(); refreshDraft()
     }
     private var videoRect: CGRect { preview.layerRectConverted(fromMetadataOutputRect: CGRect(x: 0, y: 0, width: 1, height: 1)) }
     private func location(_ point: TrackPoint) -> CGPoint {
@@ -96,23 +118,62 @@ final class PreviewSurface: UIView {
         } else { lineLayer.path = nil }
         CATransaction.commit()
     }
+    private func boxPoints(_ box: TrackBox) -> [TrackPoint] {
+        [TrackPoint(x:box.x,y:box.y),TrackPoint(x:box.x+box.width,y:box.y),TrackPoint(x:box.x+box.width,y:box.y+box.height),TrackPoint(x:box.x,y:box.y+box.height),box.center]
+    }
+    private func refreshDraft() {
+        let path = UIBezierPath()
+        var handles: [TrackPoint] = []
+        if selectionMode == .car, let box = draftBox {
+            let a = location(TrackPoint(x:box.x,y:box.y)), b = location(TrackPoint(x:box.x+box.width,y:box.y+box.height))
+            path.append(UIBezierPath(rect:CGRect(x:a.x,y:a.y,width:b.x-a.x,height:b.y-a.y)))
+            handles = boxPoints(box)
+        } else if selectionMode == .finishLine, let line = draftLine {
+            path.move(to:location(line.a)); path.addLine(to:location(line.b))
+            handles = [line.a,line.b,TrackPoint(x:(line.a.x+line.b.x)/2,y:(line.a.y+line.b.y)/2)]
+        }
+        for handle in handles {
+            let p = location(handle)
+            path.append(UIBezierPath(ovalIn:CGRect(x:p.x-7,y:p.y-7,width:14,height:14)))
+        }
+        selectionLayer.path = selectionMode == .none ? nil : path.cgPath
+        applyButton.isEnabled = selectionMode == .car ? draftBox?.isValid == true : draftLine?.isValid == true
+    }
+    @objc private func applySelection() {
+        let command = selectionMode == .car ? TrackingCommand(action:"select",box:draftBox) : TrackingCommand(action:"line",line:draftLine)
+        if command.isValid { selected(command) }
+    }
     @objc private func selectRegion(_ gesture: UIPanGestureRecognizer) {
         guard selectionMode != .none else { return }
-        let point = normalized(gesture.location(in: self))
-        if gesture.state == .began { dragStart = point }
-        guard let start = dragStart, let point else { if gesture.state == .ended { dragStart = nil; selectionLayer.path = nil }; return }
-        let path = UIBezierPath()
-        let a = location(start), b = location(point)
-        if selectionMode == .finishLine { path.move(to: a); path.addLine(to: b) }
-        else { path.append(UIBezierPath(rect: CGRect(x: min(a.x,b.x), y: min(a.y,b.y), width: abs(a.x-b.x), height: abs(a.y-b.y)))) }
-        selectionLayer.path = path.cgPath
-        if gesture.state == .ended {
-            let command: TrackingCommand
-            if selectionMode == .finishLine { command = TrackingCommand(action: "line", line: FinishLine(a: start, b: point)) }
-            else { command = TrackingCommand(action: "select", box: TrackBox(x: min(start.x,point.x), y: min(start.y,point.y), width: abs(start.x-point.x), height: abs(start.y-point.y))) }
-            dragStart = nil; selectionLayer.path = nil
-            if command.isValid { selected(command) }
+        let rect = videoRect, touch = gesture.location(in:self)
+        guard rect.width > 0, rect.height > 0 else { return }
+        let point = TrackPoint(x:max(0,min(1,(touch.x-rect.minX)/rect.width)),y:max(0,min(1,(touch.y-rect.minY)/rect.height)))
+        if gesture.state == .began {
+            guard normalized(touch) != nil else { return }
+            dragStart = point; originalBox = draftBox; originalLine = draftLine; editHandle = -1
+            let handles = selectionMode == .car ? draftBox.map(boxPoints) ?? [] : draftLine.map { [$0.a,$0.b,TrackPoint(x:($0.a.x+$0.b.x)/2,y:($0.a.y+$0.b.y)/2)] } ?? []
+            if let nearest = handles.enumerated().min(by:{ hypot(location($0.element).x-touch.x,location($0.element).y-touch.y) < hypot(location($1.element).x-touch.x,location($1.element).y-touch.y) }), hypot(location(nearest.element).x-touch.x,location(nearest.element).y-touch.y) < 32 { editHandle = nearest.offset }
+            else if selectionMode == .car, let box = draftBox, point.x >= box.x && point.x <= box.x+box.width && point.y >= box.y && point.y <= box.y+box.height { editHandle = 4 }
         }
-        if gesture.state == .cancelled { dragStart = nil; selectionLayer.path = nil }
+        guard let start = dragStart else { return }
+        if gesture.state == .cancelled { draftBox = originalBox; draftLine = originalLine; dragStart = nil; refreshDraft(); return }
+        if selectionMode == .finishLine {
+            if editHandle >= 0, let line = originalLine {
+                if editHandle == 0 { draftLine = FinishLine(a:point,b:line.b) }
+                else if editHandle == 1 { draftLine = FinishLine(a:line.a,b:point) }
+                else {
+                    let dx = max(-min(line.a.x,line.b.x),min(1-max(line.a.x,line.b.x),point.x-start.x))
+                    let dy = max(-min(line.a.y,line.b.y),min(1-max(line.a.y,line.b.y),point.y-start.y))
+                    draftLine = FinishLine(a:TrackPoint(x:line.a.x+dx,y:line.a.y+dy),b:TrackPoint(x:line.b.x+dx,y:line.b.y+dy))
+                }
+            } else { draftLine = FinishLine(a:start,b:point) }
+        } else if editHandle == 4, let box = originalBox {
+            draftBox = TrackBox(x:max(0,min(1-box.width,box.x+point.x-start.x)),y:max(0,min(1-box.height,box.y+point.y-start.y)),width:box.width,height:box.height)
+        } else {
+            let anchor = editHandle >= 0 && originalBox != nil ? boxPoints(originalBox!)[(editHandle+2)%4] : start
+            draftBox = TrackBox(x:min(anchor.x,point.x),y:min(anchor.y,point.y),width:abs(anchor.x-point.x),height:abs(anchor.y-point.y))
+        }
+        refreshDraft()
+        if gesture.state == .ended { dragStart = nil }
     }
 }

@@ -7,7 +7,7 @@ final class LapTimerTests: XCTestCase {
         timer.observe(TrackPoint(x: x, y: y), timestamp: t)
     }
     func testFirstCrossingStartsAndTwoFollowingForwardCrossingsTimeTwoLaps() {
-        var timer = LapTimer(); timer.setLine(line)
+        var timer = LapTimer(requiresPractice: false); timer.setLine(line)
         XCTAssertNil(observe(&timer, y: 0.45, t: 1))
         guard case .started? = observe(&timer, y: 0.55, t: 1.1) else { return XCTFail("First crossing must only start the timer") }
         XCTAssertEqual(timer.completedLaps, 0)
@@ -23,7 +23,7 @@ final class LapTimerTests: XCTestCase {
         XCTAssertEqual(timer.bestLapSeconds!, 9, accuracy: 0.00001)
     }
     func testResetPreservesLineAndWaitsForNextCrossing() {
-        var timer = LapTimer(); timer.setLine(line)
+        var timer = LapTimer(requiresPractice: false); timer.setLine(line)
         observe(&timer, y: 0.4, t: 1); observe(&timer, y: 0.6, t: 1.1)
         timer.reset()
         XCTAssertEqual(timer.line, line); XCTAssertNil(timer.startTimestamp); XCTAssertEqual(timer.completedLaps, 0)
@@ -32,7 +32,7 @@ final class LapTimerTests: XCTestCase {
         guard case .started? = observe(&timer, y: 0.4, t: 5.1) else { return XCTFail("First post-reset crossing should start fresh") }
     }
     func testEndpointExtensionAndReverseCrossingDoNotCount() {
-        var timer = LapTimer(); timer.setLine(line)
+        var timer = LapTimer(requiresPractice: false); timer.setLine(line)
         observe(&timer, x: 0.9, y: 0.4, t: 1); XCTAssertNil(observe(&timer, x: 0.9, y: 0.6, t: 1.1))
         XCTAssertNil(timer.startTimestamp)
         timer.breakContinuity(); observe(&timer, y: 0.4, t: 2); observe(&timer, y: 0.6, t: 2.1)
@@ -40,7 +40,7 @@ final class LapTimerTests: XCTestCase {
         XCTAssertEqual(timer.completedLaps, 0)
     }
     func testHysteresisDebounceAndLostTrackingPreventFalseLaps() {
-        var timer = LapTimer(); timer.setLine(line)
+        var timer = LapTimer(requiresPractice: false); timer.setLine(line)
         for i in 0..<20 { XCTAssertNil(observe(&timer, y: i % 2 == 0 ? 0.499 : 0.501, t: Double(i)/30)) }
         XCTAssertNil(timer.startTimestamp)
         observe(&timer, y: 0.4, t: 2); observe(&timer, y: 0.6, t: 2.1)
@@ -53,7 +53,7 @@ final class LapTimerTests: XCTestCase {
         XCTAssertEqual(timer.completedLaps, 0)
     }
     func testSuspendingKeepsCompletedLapsAndHistory() {
-        var timer = LapTimer(); timer.setLine(line)
+        var timer = LapTimer(requiresPractice: false); timer.setLine(line)
         observe(&timer, y: 0.4, t: 1); observe(&timer, y: 0.6, t: 1.1)
         timer.breakContinuity(); observe(&timer, y: 0.4, t: 4); observe(&timer, y: 0.6, t: 4.1)
         timer.suspend()
@@ -61,7 +61,7 @@ final class LapTimerTests: XCTestCase {
         XCTAssertNil(timer.startTimestamp); XCTAssertEqual(timer.line, line)
     }
     func testHistoryIsBoundedAndTotalLapCountIsNot() {
-        var timer = LapTimer(); timer.setLine(line)
+        var timer = LapTimer(requiresPractice: false); timer.setLine(line)
         for i in 0...100 {
             timer.breakContinuity()
             observe(&timer, y: 0.4, t: Double(i)*3)
@@ -71,12 +71,26 @@ final class LapTimerTests: XCTestCase {
         XCTAssertEqual(timer.recentLaps.last?.number, 100)
     }
     func testDwellingInsideHysteresisUsesAdjacentFrameCrossingTime() {
-        var timer = LapTimer(); timer.setLine(line)
+        var timer = LapTimer(requiresPractice: false); timer.setLine(line)
         observe(&timer, y: 0.4, t: 1)
         for i in 11...100 { observe(&timer, y: 0.499, t: Double(i)/10) }
         XCTAssertNil(observe(&timer, y: 0.501, t: 10.1))
         guard case .started? = observe(&timer, y: 0.6, t: 10.2) else { return XCTFail("Expected confirmed crossing") }
         XCTAssertEqual(timer.startTimestamp!, 10.05, accuracy: 0.000001)
+    }
+    func testDefaultRequiresFullUntimedPracticeCircuitAndResetRepeatsIt() {
+        var timer = LapTimer(); timer.setLine(line)
+        observe(&timer, y: 0.4, t: 1)
+        guard case .practiceStarted? = observe(&timer, y: 0.6, t: 1.1) else { return XCTFail("Practice should start first") }
+        XCTAssertTrue(timer.snapshot(at: 2).practicing); XCTAssertNil(timer.startTimestamp)
+        timer.breakContinuity(); observe(&timer, y: 0.4, t: 10)
+        guard case .started? = observe(&timer, y: 0.6, t: 10.1) else { return XCTFail("Second crossing starts timed lap 1") }
+        XCTAssertTrue(timer.snapshot(at: 11).practiceComplete); XCTAssertEqual(timer.completedLaps, 0)
+        timer.breakContinuity(); observe(&timer, y: 0.4, t: 20)
+        guard case .completed(let lap)? = observe(&timer, y: 0.6, t: 20.1) else { return XCTFail("Third crossing completes timed lap") }
+        XCTAssertEqual(lap.number, 1); XCTAssertEqual(lap.seconds, 10, accuracy: 0.00001)
+        timer.reset(); XCTAssertFalse(timer.snapshot(at: 21).practiceComplete)
+        XCTAssertFalse(timer.snapshot(at: 21).running)
     }
     func testCoordinatesAndCommandsRejectMalformedInput() {
         XCTAssertFalse(TrackBox(x: .nan, y: 0, width: 0.1, height: 0.1).isValid)

@@ -132,6 +132,22 @@ final class HTTPServerTests: XCTestCase {
         XCTAssertEqual(post("{\"action\":\"reset\"}", origin: "https://unrelated.example"), 403)
         XCTAssertEqual(get("/api/tracking", port: port).0, 200)
     }
+    func testRecordingDownloadsStreamAllChunksAndRejectUnknownFiles() throws {
+        let (server,port,_) = launch(); defer { server.stop() }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".mov")
+        defer { try? FileManager.default.removeItem(at:url) }
+        let content = Data((0..<200_123).map { UInt8($0 % 251) })
+        try content.write(to:url)
+        server.recordingsProvider = { ["files":[["name":url.lastPathComponent]]] }
+        server.recordingFileProvider = { $0 == url.lastPathComponent ? url : nil }
+        let list = get("/api/recordings",port:port)
+        XCTAssertEqual(list.0,200)
+        XCTAssertTrue(String(decoding:list.1,as:UTF8.self).contains(url.lastPathComponent))
+        let download = get("/recordings/"+url.lastPathComponent,port:port)
+        XCTAssertEqual(download.0,200); XCTAssertEqual(download.1,content)
+        XCTAssertEqual(get("/recordings/missing.mov",port:port).0,404)
+        XCTAssertEqual(get("/recordings/%2Fprivate.mov",port:port).0,404)
+    }
     func testInvalidPortReportsFailure() {
         let server = HTTPServer(metrics: Metrics(), wifiOnly: false)
         let failed = expectation(description: "invalid port rejected")

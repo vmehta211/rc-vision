@@ -23,6 +23,10 @@ final class AppModel: ObservableObject {
     @Published var whiteBalanceLocked = false
     @Published var stabilization = false
     @Published private(set) var streamingEnabled = true
+    @Published private(set) var recordingStatus = "Stopped"
+    @Published private(set) var recordingFiles: [URL] = []
+    @Published private(set) var recordingEnabled = true
+    let recorder: DebugSessionRecorder
     let camera: CameraService
     let race: RaceTrackingConsumer
     private let announcer = LapAnnouncer()
@@ -34,6 +38,7 @@ final class AppModel: ObservableObject {
     private let monitor = NWPathMonitor(requiredInterfaceType: .wifi)
     private var timer: Timer?
     private var diagnostics = DeviceDiagnostics()
+    private var recordingBackgroundTask = UIBackgroundTaskIdentifier.invalid
     private var active = false
     private var port: UInt16 = 8080
     private var appliedStream = StreamConfiguration()
@@ -42,10 +47,19 @@ final class AppModel: ObservableObject {
 
     init() {
         let distributor = FrameDistributor()
+        recorder = DebugSessionRecorder(directory:FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0].appendingPathComponent("DebugSessions",isDirectory:true))
         race = RaceTrackingConsumer(metrics: statistics)
         encoder = JPEGStreamEncoder(metrics: statistics)
         camera = CameraService(distributor: distributor, metrics: statistics)
         server = HTTPServer(metrics: statistics)
+        distributor.add(DebugRecordingConsumer(recorder))
+        race.recorder = recorder
+        let recorder = recorder
+        recorder.onMessage = { [weak self] message in DispatchQueue.main.async {
+            self?.recordingStatus = message
+            self?.recordingFiles = recorder.files()
+            if message.hasPrefix("Debug recording stopped:") || message.hasPrefix("Debug video finalization failed:") { if self?.race.viewState().snapshot.lap.voiceEnabled == true { self?.announcer.say(message) } }
+        } }
         distributor.add(race)
         distributor.add(encoder)
         let race = race
@@ -55,6 +69,8 @@ final class AppModel: ObservableObject {
         let server = server, store = store
         encoder.onFrame = { server.publish($0) }
         server.statusProvider = { store.readStatus().merging(["race": race.json()]) { _, new in new } }
+        server.recordingsProvider = { ["status":recorder.status,"files":recorder.files().map { ["name":$0.lastPathComponent,"url":"/recordings/"+$0.lastPathComponent] }] }
+        server.recordingFileProvider = { recorder.file(named:$0) }
         server.trackingProvider = { race.json() }
         server.trackingHandler = { race.command($0) }
         server.capabilitiesProvider = { store.readCapabilities() }
@@ -85,14 +101,25 @@ final class AppModel: ObservableObject {
         guard self.active != active else { return }
         self.active = active
         if active {
+            if recordingEnabled { recorder.start() }
             race.command(TrackingCommand(action: "auto"))
             camera.requestAccessAndStart()
             if streamingEnabled { encoder.configure(appliedStream); encoder.start(); updateNetwork() }
         } else {
             race.command(TrackingCommand(action: "stop")); announcer.stop()
+            recordingBackgroundTask = UIApplication.shared.beginBackgroundTask(withName:"Save RC debug recording") { [weak self] in self?.endRecordingBackgroundTask() }
+            recorder.stop { [weak self] in DispatchQueue.main.async { self?.endRecordingBackgroundTask() } }
             camera.stop(); encoder.stop(); server.stop(); serverStarted = false
             UIApplication.shared.isIdleTimerDisabled = false
         }
+    }
+    private func endRecordingBackgroundTask() {
+        guard recordingBackgroundTask != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(recordingBackgroundTask); recordingBackgroundTask = .invalid
+    }
+    func toggleRecording() {
+        recordingEnabled.toggle()
+        if recordingEnabled && active { recorder.start() } else { recorder.stop() }
     }
     func toggleStreaming() {
         streamingEnabled.toggle()
@@ -141,6 +168,8 @@ final class AppModel: ObservableObject {
         camera.rotate(to: orientation)
     }
     private func refreshStatus() {
+        recordingFiles = recorder.files()
+        recordingStatus = recorder.status
         let resources = diagnostics.sample()
         if let memory = resources.memoryMB { statistics.set("memoryMB", memory) }
         if let cpu = resources.cpuPercent { statistics.set("cpuPercent", cpu) }
@@ -152,6 +181,8 @@ final class AppModel: ObservableObject {
         let selected = cameraReport.cameras.first { $0.id == cameraReport.selectedID }
         var status: [String: Any] = ["cameraRunning": cameraReport.running, "cameraError": cameraReport.error, "cameraDescription": "\(selected?.name ?? "No camera") · \(cameraReport.mode.label)", "thermalState": thermalState, "charging": charging, "url": url, "server": serverMessage]
         if battery >= 0 { status["batteryPercent"] = Double(battery * 100) }
+        recorder.log("diagnostics", fields:["metrics":metrics,"thermal":thermalState,"battery":batteryLabel,"cameraRunning":cameraReport.running,"cameraError":cameraReport.error])
+        status["recording"] = recorder.status
         status["lastFrameTimestamp"] = metrics["lastFrameTimestamp"]
         let capabilities: [String: Any] = ["cameras": cameraReport.cameras.map { ["id": $0.id, "name": $0.name, "modes": $0.modes.map(\.json)] as [String: Any] }, "focusLockSupported": cameraReport.focusSupported, "exposureLockSupported": cameraReport.exposureSupported, "whiteBalanceLockSupported": cameraReport.whiteBalanceSupported, "stabilizationSupported": cameraReport.stabilizationSupported]
         let settings: [String: Any] = ["cameraID": cameraReport.selectedID, "capture": cameraReport.mode.json, "stream": ["longEdge": appliedStream.width, "fps": appliedStream.fps, "jpegQuality": appliedStream.quality], "exposureBias": exposureBias, "exposureLocked": exposureLocked, "focusLocked": focusLocked, "whiteBalanceLocked": whiteBalanceLocked, "stabilization": stabilization, "remoteSettingsWritable": false]

@@ -31,12 +31,20 @@ public final class CarTracker {
     private var appearance: Double?
     private var lastBox: TrackBox?
     private var lastSeenTime: Double?
+    private var motionAnchor: (point: TrackPoint, time: Double)?
+    private var lastMotionEvidence = -Double.infinity
+    private var learnedArea: Double?
+    private var route: [TrackPoint] = []
+    private var calibrated = false
+    public func finishPractice() { calibrated = true }
     private var acquisitionLine: FinishLine?
     public init() {}
     public func startAutomatic() {
         clearTrack(); automatic = true; state = "searching"; seed = nil
         detector.reset(); lastDetectionTime = -.infinity; appearance = nil; lastBox = nil; lastSeenTime = nil
         previousTime = nil; previousSize = nil
+        motionAnchor = nil; lastMotionEvidence = -.infinity
+        learnedArea = nil; route.removeAll(); calibrated = false
     }
     public func setStartLine(_ line: FinishLine?) {
         acquisitionLine = line?.isValid == true ? line : nil
@@ -49,7 +57,7 @@ public final class CarTracker {
     public func stop() { startAutomatic(); automatic = false; state = "off" }
     private func clearTrack() {
         request = nil; observation = nil; handler = VNSequenceRequestHandler()
-        pendingCandidate = nil; confirmations = 0
+        pendingCandidate = nil; confirmations = 0; motionAnchor = nil
     }
     private func loseTrack() { clearTrack(); state = automatic ? "reacquiring" : "off" }
     public func process(_ pixelBuffer: CVPixelBuffer, timestamp: Double) -> CarObservation {
@@ -75,14 +83,12 @@ public final class CarTracker {
             if let image { candidates = detector.detect(image, timestamp: timestamp) }
             lastDetectionTime = timestamp
         }
-        if let seed {
-            observation = VNDetectedObjectObservation(boundingBox: seed.visionRect); self.seed = nil
-            justAcquired = true
-        } else if observation == nil, needsDetection {
+        if observation == nil, needsDetection {
             let eligible = candidates.filter { candidate in
                 // The configured gate identifies the driving area for the first acquisition,
                 // excluding unrelated motion elsewhere in the room. Reacquisition uses the last car position.
-                if lastSeenTime == nil, let line = acquisitionLine {
+                if let seed, hypot(candidate.box.center.x-seed.center.x,candidate.box.center.y-seed.center.y) > max(0.06,max(seed.width,seed.height)) { return false }
+                if seed == nil, lastSeenTime == nil, let line = acquisitionLine {
                     let point = candidate.box.center
                     let denominator = line.length * line.length
                     let projection = max(0, min(1, ((point.x-line.a.x)*(line.b.x-line.a.x)+(point.y-line.a.y)*(line.b.y-line.a.y)) / denominator))
@@ -94,6 +100,9 @@ public final class CarTracker {
                     let distance = hypot(candidate.box.center.x-lastBox.center.x,candidate.box.center.y-lastBox.center.y)
                     if distance > min(1.5, 0.12 + max(0,timestamp-lastSeenTime)*0.7) { return false }
                 }
+                if let learnedArea, !(0.12...8).contains(candidate.box.width*candidate.box.height/learnedArea) { return false }
+                if calibrated, route.count >= 20,
+                   !route.contains(where: { hypot($0.x-candidate.box.center.x, $0.y-candidate.box.center.y) < 0.12 }) { return false }
                 return true
             }
             if let candidate = eligible.first {
@@ -105,6 +114,7 @@ public final class CarTracker {
                 pendingCandidate = candidate
                 if confirmations >= 2 {
                     observation = VNDetectedObjectObservation(boundingBox: candidate.box.visionRect)
+                    seed = nil
                     appearance = candidate.darkness; pendingCandidate = nil; confirmations = 0; justAcquired = true
                     handler = VNSequenceRequestHandler(); request = nil
                 }
@@ -121,6 +131,23 @@ public final class CarTracker {
                   tracked.confidence >= 0.55 else { loseTrack(); return result() }
             let box = TrackBox(visionRect: tracked.boundingBox)
             guard box.isValid else { loseTrack(); return result() }
+            // Vision confidence alone can remain high on a parked truck. Require ongoing
+            // independent motion support and measurable travel before keeping a track.
+            if justAcquired { motionAnchor = (box.center, timestamp); lastMotionEvidence = timestamp }
+            if needsDetection, candidates.contains(where: {
+                hypot($0.box.center.x-box.center.x, $0.box.center.y-box.center.y) < max(0.025, max(box.width, box.height)*0.9)
+            }) { lastMotionEvidence = timestamp }
+            if let anchor = motionAnchor {
+                if hypot(box.center.x-anchor.point.x, box.center.y-anchor.point.y) >= max(0.005, min(box.width,box.height)*0.20) {
+                    motionAnchor = (box.center,timestamp)
+                } else if timestamp-anchor.time > 0.75 { loseTrack(); return result() }
+            } else { motionAnchor = (box.center,timestamp) }
+            guard timestamp-lastMotionEvidence <= 0.75 else { loseTrack(); return result() }
+            if !calibrated {
+                let area = box.width*box.height
+                learnedArea = learnedArea.map { $0*0.98 + area*0.02 } ?? area
+                if route.count < 576 && !route.contains(where: { hypot($0.x-box.center.x,$0.y-box.center.y)<0.015 }) { route.append(box.center) }
+            }
             self.observation = tracked; state = "tracking"; lastBox = box; lastSeenTime = timestamp
             return result(box, Double(tracked.confidence), acquired: justAcquired)
         } catch { loseTrack(); return result() }

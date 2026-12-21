@@ -22,3 +22,9 @@ final class FrameDistributor {
         targets.forEach { $0.offer(frame) }
     }
 }
+
+final class DebugRecordingConsumer: FrameConsumer {
+    let recorder: DebugSessionRecorder
+    init(_ recorder: DebugSessionRecorder) { self.recorder = recorder }
+    func offer(_ frame: TimestampedFrame) { recorder.offer(frame.pixelBuffer, pts:frame.presentationTime, hostTime:frame.hostArrivalTime) }
+}

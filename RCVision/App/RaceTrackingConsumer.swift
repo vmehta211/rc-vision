@@ -25,6 +25,13 @@ final class RaceTrackingConsumer: FrameConsumer {
     private var display = RaceDisplayState()
     private var processedFrame: TimestampedFrame?
     private let metrics: Metrics
+    var recorder: DebugSessionRecorder?
+    private var announcedTracking = false
+    private var trackingLostAt: Double?
+    private func announce(_ text: String) {
+        recorder?.log("audioCueRequested", timestamp:engine.snapshot.car?.timestamp, fields:["text":text,"voiceEnabled":engine.snapshot.lap.voiceEnabled])
+        if engine.snapshot.lap.voiceEnabled { onAnnouncement(text) }
+    }
     var onSilence: () -> Void = {}
     private var lastOfferedTimestamp = -Double.infinity
     var onAnnouncement: (String) -> Void = { _ in }
@@ -38,9 +45,19 @@ final class RaceTrackingConsumer: FrameConsumer {
         queue.async { [self] in
             appliedGeneration = revision
             engine.apply(command)
+            if let data = try? JSONEncoder().encode(command), let fields = (try? JSONSerialization.jsonObject(with:data)) as? [String:Any] { recorder?.log("command", fields:fields) }
+            if ["line","auto","select","stop","reset"].contains(command.action) { announcedTracking = false; trackingLostAt = nil }
             if ["stop", "reset", "line"].contains(command.action) || (command.action == "voice" && command.enabled == false) { onSilence() }
             lock.lock(); display.snapshot = engine.snapshot; lock.unlock()
-            if command.action == "reset" { onAnnouncement(engine.snapshot.lap.voiceEnabled ? "Lap timer reset." : "") }
+            switch command.action {
+            case "reset": announce("Lap counter reset. Cross the line to start a new practice lap.")
+            case "line": announce("Start finish line ready. Move the car toward the line. First lap is practice.")
+            case "auto": announce(engine.snapshot.lap.line == nil ? "Set the start finish line. The first lap will be practice." : "Searching for the moving car.")
+            case "select": announce("Car box updated. Move the car to confirm detection.")
+            case "stop": announce("Tracking stopped.")
+            case "voice": if command.enabled == true { announce("Audio cues enabled.") }
+            default: break
+            }
         }
         lock.unlock()
     }
@@ -49,7 +66,7 @@ final class RaceTrackingConsumer: FrameConsumer {
         let revision = generation
         queue.async { [self] in
             appliedGeneration = revision
-            engine.invalidateGeometry(); onSilence()
+            engine.invalidateGeometry(); onSilence(); recorder?.log("geometryInvalidated"); announcedTracking = false; trackingLostAt = nil
             lock.lock(); display.snapshot = engine.snapshot; lock.unlock()
         }
         lock.unlock()
@@ -78,10 +95,39 @@ final class RaceTrackingConsumer: FrameConsumer {
                 let current = epoch == generation
                 if current { display.snapshot = result.snapshot; display.frameArrivalTime = frame.hostArrivalTime; processedFrame = frame }
                 lock.unlock()
-                if current, result.snapshot.lap.voiceEnabled, let event = result.event {
-                    switch event {
-                    case .started: onAnnouncement("Lap \(result.snapshot.lap.completedLaps + 1) started.")
-                    case .completed(let lap): onAnnouncement(String(format: "Lap %d, %.2f seconds.", lap.number, lap.seconds))
+                if current {
+                    let time = frame.presentationTime.seconds
+                    if let data = try? JSONEncoder().encode(result.snapshot), let fields = (try? JSONSerialization.jsonObject(with:data)) as? [String:Any] {
+                        recorder?.log("raceFrame", timestamp:time, fields:fields)
+                    }
+                    let tracked = result.snapshot.car?.box != nil
+                    if tracked {
+                        trackingLostAt = nil
+                        if !announcedTracking {
+                            recorder?.log("detectionAcquired", timestamp:time)
+                            announce("Moving car acquired.")
+                            announcedTracking = true
+                        }
+                    } else if announcedTracking {
+                        if trackingLostAt == nil { trackingLostAt = time; recorder?.log("detectionLost", timestamp:time) }
+                        if time-(trackingLostAt ?? time) >= 0.35 {
+                            announce("Car stopped or detection lost. Searching for movement.")
+                            announcedTracking = false
+                        }
+                    }
+                    if let event = result.event {
+                        switch event {
+                        case .practiceStarted:
+                            recorder?.log("practiceStarted", timestamp:time)
+                            announce("Practice lap started. Learning the moving car. Timing begins next crossing.")
+                        case .started:
+                            recorder?.log("timedLapsStarted", timestamp:time)
+                            announce("Practice complete. Timed lap \(result.snapshot.lap.completedLaps+1) started.")
+                        case .completed(let lap):
+                            recorder?.log("lapCompleted", timestamp:lap.crossingTimestamp, fields:["lap":lap.number,"seconds":lap.seconds])
+                            let best = result.snapshot.lap.bestLapSeconds == lap.seconds && lap.number > 1 ? " New best lap." : ""
+                            announce(String(format:"Lap %d complete, %.2f seconds.%@ Lap %d started.",lap.number,lap.seconds,best,lap.number+1))
+                        }
                     }
                 }
             }

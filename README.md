@@ -1,6 +1,6 @@
 # RC Vision
 
-A native iPhone camera and local Wi-Fi MJPEG viewer for RC tracks. M1 (camera) and M2 (network streaming) are implemented, with automatic single-car acquisition/reacquisition and spoken lap timing. No cloud, paid developer membership, external server, or third-party packages are needed.
+A native iPhone camera and local Wi-Fi MJPEG viewer for RC tracks. M1 (camera) and M2 (network streaming) are implemented, with automatic moving-car tracking, an untimed practice lap, spoken lap timing and local debug video/logs. No cloud, paid developer membership, external server, or third-party packages are needed.
 
 Default: physical rear **0.5× ultra-wide**, **1920×1080 at 30 FPS**, JPEG stream up to 1920 pixels on the long edge at 30 FPS, quality 70%, HTTP port **8080**. These are settings and benchmark targets, not measured sustained performance claims.
 
@@ -17,20 +17,28 @@ A free provisioning profile expires periodically (typically seven days); run fro
 
 ## Track a car and time laps
 
-1. Fix the camera in its final position. Choose **Set start/finish** in the browser or native app and drag a line across the driving lane along the tape.
+1. Fix the camera in its final position. Choose **Set start/finish** in the browser or native app and drag a line across the driving lane along the tape. Drag its endpoint or center handles to adjust it, then tap **Apply selection**. Manual boxes likewise support corner resizing and moving before applying.
 2. Move the car near that line. RC Vision automatically acquires the small moving vehicle and draws a green box in the native preview and MJPEG stream. Start driving toward the gate once the box appears. No car box is required. The line appears yellow.
-3. Drive. The first car-center crossing starts timing and announces the running lap. Subsequent crossings in the same direction finish a lap and announce its count and time **from the iPhone speaker**. The dashboard shows completed laps, current time, last lap and best lap.
-4. **Reset laps and timer** clears all lap history and waits for the next crossing, preserving the selected car and finish line. **Stop tracking** cancels the in-progress lap while retaining completed laps and the line. Voice can be toggled from either interface.
+3. Drive. The first car-center crossing starts an **untimed practice lap**, learning the car’s size and route. The next forward crossing completes practice and starts **timed lap 1**. Following forward crossings finish a timed lap and announce its count and time **from the iPhone speaker**. The dashboard shows completed laps, current time, last lap and best lap.
+4. **Reset laps and timer** clears all lap history and waits for the next crossing, preserving the finish line and restarting moving-car acquisition and practice. **Stop tracking** cancels the in-progress lap while retaining completed laps and the line. Voice can be toggled from either interface.
 
-Automatic acquisition uses downsampled motion/contrast proposals and Apple Vision tracking, entirely on-device. The initial search is restricted to the configured start/finish area to avoid unrelated room motion. After acquisition, lost tracking triggers another search around the last position, expanding over time, with a coarse appearance check. The box hides while searching and returns when the car is reacquired. **Auto detect car** restarts acquisition; **Manual box** is an optional fallback, including for a stationary car.
+Automatic acquisition uses downsampled motion/contrast proposals and Apple Vision tracking, entirely on-device. The initial search is restricted to the configured start/finish area to avoid unrelated room motion. After acquisition, lost tracking triggers another search around the last position, expanding over time, with a coarse appearance check. The box hides while searching and returns when the car is reacquired. **Auto detect car** restarts acquisition; **Manual box** is an optional fallback, to guide acquisition; the selected car must move.
 
-This is a fixed-camera, single-moving-car detector, not a trained semantic car classifier or multi-car identity system. A stationary car is acquired when it moves; people, another vehicle or moving clutter in the driving area can still confuse it. Keep other objects still. Crossings during tracking gaps are not inferred, and reacquisition breaks crossing continuity while retaining elapsed lap time. Reset if a crossing was missed.
+This is a fixed-camera, single-moving-car detector, not a trained semantic car classifier or multi-car identity system. A stationary car is acquired when it moves; people, another vehicle or moving clutter in the driving area can still confuse it. Parked vehicles are excluded by motion proposals, and existing Vision tracks must keep showing movement and independent motion evidence. A car that stops is released after approximately 0.75 seconds and is reacquired when it moves. Practice learns a bounded size/route prior to narrow later recovery. Crossings during tracking gaps are not inferred, and reacquisition breaks crossing continuity while retaining elapsed lap time. Reset if a crossing was missed.
 
 The lap gate uses the **car center**, a finite line segment, a small hysteresis band, the first crossing's direction and a two-second minimum lap interval. Crossing times are interpolated between capture timestamps. Displayed hundredths are not a claim of 10 ms physical accuracy. Camera movement, occlusion, motion blur, perspective, line placement and frame rate affect results. Rotate the phone or change camera/capture mode only before setting up a race; these changes clear the line and race state. Backgrounding stops tracking and cancels the in-progress lap, retaining completed laps and the line. Automatic search resumes after returning; move the car near the start/finish area.
 
 Annotated streaming is limited to the tracking rate (up to 30 FPS, reduced under thermal pressure) and uses the exact analyzed frame for box alignment. Original capture resolution/FPS stay independently configured. The native preview displays the latest tracking result.
 
 This is one-car tracking, not multi-vehicle identity tracking or full track calibration. Start/finish selection and race history are session-local. Set up again after relaunch.
+
+## Debug video and logs
+
+Recording starts automatically while RC Vision is active. It saves silent H.264 MOV video (up to 1280-pixel long edge / 15 FPS) from unmodified camera frames, independently of the stream. JSONL logs include capture timestamps, frame-to-host-clock mapping, boxes/confidence, practice/lap state, acquisition/loss events, requested spoken cues, commands and device diagnostics. `videoTimeZeroCapturePTS` maps MOV time zero to the original capture clock. Audio cues are played on the phone; microphone audio is not recorded.
+
+Segments finalize every two minutes, on capture size changes, on **Stop and save recording**, and when the app backgrounds. Camera/mode/orientation changes and every segment boundary are recorded; encoder backpressure drops frames with log entries. Only finalized segments are offered for download. In the browser, open **Debug recordings**; on iPhone use **Share latest video and logs**, or Files → On My iPhone → RC Vision → DebugSessions. The raw video has no burned-in overlays; matching boxes/times are in the log for replay/debugging.
+
+Files remain local until explicitly shared/downloaded. Export then remove them in Files when no longer needed. Recording stops before a new segment if saved debug data reaches 4 GB or free space falls below 512 MB; it does not automatically delete footage. A force-quit/crash can leave the current segment unfinalized; prior finalized segments remain available. This debug recorder does not implement full-resolution M5 recording.
 
 ## What works now
 
@@ -55,6 +63,8 @@ The browser has live preview, fullscreen when available, snapshot, reconnect, di
 | `GET /api/status` | Camera/device state and metrics |
 | `GET /api/camera/capabilities` | Physical camera IDs and supported modes |
 | `GET /api/camera/settings` | Applied settings; `remoteSettingsWritable: false` |
+| `GET /api/recordings` | Debug status and finalized video/log download links |
+| `GET /recordings/<name>` | Bounded 64 KiB streaming download of a finalized, allowlisted file |
 | `GET /api/tracking` | Tracking box and lap state |
 | `POST /api/tracking` | JSON automatic detection, optional manual box, line, reset, stop and voice controls |
 | `POST /api/camera/settings` | 405; remote configuration is M3 |
@@ -89,7 +99,7 @@ This fixture uses a moving synthetic rectangle on a green background, never a ca
 - **Browser cannot connect:** allow Local Network access; use the exact HTTP URL, same Wi-Fi and port; disable guest/client isolation on the access point. Check VPN routing if applicable. Tap **Restart server** after changing permissions.
 - **Wi-Fi changed:** the URL and QR update to the new IPv4 address. Open the new URL if the network assigned a different address.
 - **Port already used:** choose another port between 1024 and 65535 and tap Apply port.
-- **Automatic detection is waiting:** set the finish line first, keep the camera fixed and move the car near that line until a green box appears. Use Manual box for a stationary or low-contrast car.
+- **Automatic detection is waiting:** set the finish line first, keep the camera fixed and move the car near that line until a green box appears. Use Manual box to guide acquisition, then move the car.
 - **Warm phone / low FPS:** use lower stream resolution, FPS or JPEG quality; avoid direct sunlight; use the dim mode. 4K/60 capture requires separate physical testing.
 - **Focus toggle unavailable:** some ultra-wide cameras have fixed focus; the app disables unsupported controls.
 - **Signing failed:** add an Apple Account in Xcode, select a Personal Team, use a unique bundle ID, unlock/trust the phone and enable Developer Mode. No paid membership is needed for personal on-device testing.

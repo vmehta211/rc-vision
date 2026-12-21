@@ -51,9 +51,21 @@ Date: 2026-12-20 (America/Los_Angeles).
 - Optimized Release update installed and launched successfully on the connected iPhone at 19:16 PST; the process remained running after launch.
 - This is motion/contrast-based single-car acquisition, not trained semantic recognition or multi-car re-identification. The camera must be fixed; move the car to acquire it. Moving people or clutter near the gate, low contrast and occluded crossings remain limitations. Physical automatic tracking/thermal testing is still required on the actual course.
 
+## Editable selections, practice and moving-only tracking
+
+- **28 tests pass**, including manual selection requiring movement, automatic acquisition followed by stationary release, the default full untimed practice circuit, reset, finalized MOV/JSONL export with video clock mapping, multi-chunk HTTP downloads and unknown/path-like filename rejection.
+- Browser UI smoke test on the synthetic source: drafted a line, moved an endpoint, applied it; entered car selection, resized a corner after selection, then canceled. Draft handles remained visible and active geometry changed only on Apply.
+- Clean 788-frame source replay: acquisition at **1.567 s**, practice confirmed at **1.800 s**, timed lap 1 start confirmed at **14.005 s**, and one completed timed lap of **10.353 s** ending at capture PTS **24.2895 s**. The first full circuit is excluded from timed counts as requested.
+- Forced black analysis frames from 9–10 s: loss at **9.003 s**, automatic recovery at **10.070 s**, practice retained, then one timed lap of **10.345 s**. No manual car box and no fabricated crossing across the loss. Both tests released the stopped car near the end of the clip. Source footage remains untouched and uncommitted.
+- Parallel replays plus a browser fixture took approximately 42.6–45.9 s each on this Intel Mac; these are correctness checks under contention, not an iPhone throughput claim.
+- Signed optimized build and signature verification pass. Initial update installed and launched at **19:47 PST** using a paired **localNetwork / TCP** CoreDevice transport.
+- Live HTTP status after launch: camera running, debug recording active, approximately **30.4 capture / 15.2 stream / 15.2 tracking FPS**, **79.3 MB** resident memory and **33.6%** process CPU. The phone was already at **serious thermal pressure**, so throttling was active. Tracking was waiting for a new line; this is a short capture/recording check, not a moving-car or sustained benchmark.
+- On-device automatic two-minute segment finalized and both files downloaded over Wi-Fi: **120.040 s**, **1280×720 H.264**, **1,800 frames**, **60,370,789 bytes**. The **972,543-byte JSONL** contains **3,727 records**, including 1,800 strictly increasing video capture timestamps matching the MOV frame count and a capture-PTS/video-zero mapping. This was an idle-camera recording with tracking waiting for a line. A final build with recording failure handling refinements was installed and launched over the local network at **19:50 PST**.
+- Real-course audio, native handle ergonomics and discrimination around the parked truck still require physical user testing. Motion-based priors cannot guarantee semantic identity if multiple objects move.
+
 ## Known limitations
 
-- M1/M2 prototype: no authentication/TLS, remote settings write, full-resolution snapshot, recording, full calibration, automatic multi-car tracking or drift scoring. No WebRTC/HLS.
+- M1/M2 prototype: no authentication/TLS, remote settings write, full-resolution snapshot, full-resolution production recording, full calibration, automatic multi-car tracking or drift scoring. No WebRTC/HLS.
 - Camera defaults and supported formats must be verified on the actual device. Simulator cannot emulate the physical rear ultra-wide lens.
 - The snapshot reuses the stream JPEG to preserve one encode per frame. A separate full-resolution request path is M3.
 - The web viewer can configure tracking, finish line, lap reset/stop and voice. Camera settings remain read-only remotely. Native controls configure the camera and stream.
