@@ -106,6 +106,12 @@ Date: 2026-12-20 (America/Los_Angeles).
 - JavaScript syntax and isolated checks pass for missing API, rejected native request, native entry/exit, viewport resize and scroll restoration. Browser fallback entry/exit was visually checked at desktop, 390×720 portrait and 720×390 landscape sizes. These browser checks do not emulate Safari’s own toolbar behavior on a physical client iPhone.
 - Version **0.7.1 (8)** contains the fix. Safari’s own browser chrome can remain visible; the page cannot force it away when native fullscreen is unavailable.
 
+## Fullscreen race controls and Home Screen guide
+
+- Fullscreen displays the shared camera-clock timer, completed lap count and race phase, with Start/Stop and an explicit stop-and-reset confirmation. Browser fixture checks exercised each action without leaving fullscreen, plus portrait 390×720 and landscape 720×390 layouts. Saved recordings are unaffected by reset.
+- Install opens an accessible, scrollable in-app Safari Home Screen guide with the current viewer address. Local manifest, standalone metadata and the existing app icon support the shortcut; no offline camera access is claimed. The guide was checked at phone width against Apple’s current instructions.
+- Six HTTP tests pass, including the local manifest and PNG signature. JavaScript syntax and optimized iOS compilation are checked for version **0.8.0 (9)**. No capture, detection or lap-crossing algorithm changes are included.
+
 ## Known limitations
 
 - M1/M2 prototype: no authentication/TLS, full-resolution snapshot, full-resolution production recording, full calibration, automatic multi-car tracking or drift scoring. No WebRTC/HLS.

@@ -23,6 +23,8 @@ public final class HTTPServer {
     private let metrics: Metrics
     private let wifiOnly: Bool
     private let viewer = Bundle.module.url(forResource: "index", withExtension: "html", subdirectory: "WebInterface").flatMap { try? Data(contentsOf: $0) }
+    private let manifest = Bundle.module.url(forResource:"manifest",withExtension:"webmanifest",subdirectory:"WebInterface").flatMap { try? Data(contentsOf:$0) }
+    private lazy var homeIcon = Bundle.module.url(forResource:"app-icon",withExtension:"png",subdirectory:"WebInterface").flatMap { try? Data(contentsOf:$0) }
     public var statusProvider: () -> [String: Any] = { [:] }
     public var capabilitiesProvider: () -> [String: Any] = { [:] }
     public var settingsProvider: () -> [String: Any] = { [:] }
@@ -110,6 +112,12 @@ public final class HTTPServer {
         case "/":
             guard let page = viewer else { reply(id, status: "500 Internal Server Error", text: "Missing viewer"); return }
             sendResponse(id, type: "text/html; charset=utf-8", body: page)
+        case "/manifest.webmanifest":
+            guard let manifest else { reply(id,status:"404 Not Found",text:"Manifest unavailable"); return }
+            sendResponse(id,type:"application/manifest+json",body:manifest)
+        case "/app-icon.png", "/apple-touch-icon.png":
+            guard let homeIcon else { reply(id,status:"404 Not Found",text:"Icon unavailable"); return }
+            sendResponse(id,type:"image/png",body:homeIcon)
         case "/stream":
             guard let client = clients[id] else { return }
             client.header.removeAll(keepingCapacity: false); client.streaming = true; client.sending = true

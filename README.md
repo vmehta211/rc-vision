@@ -15,6 +15,12 @@ Default: physical rear **0.5× ultra-wide**, **1920×1080 at 30 FPS**, JPEG stre
 
 A free provisioning profile expires periodically (typically seven days); run from Xcode again to renew it. Once installed, streaming needs only the iPhone and Wi-Fi: disconnect the Mac. Keep the app in the foreground. Screen locking and backgrounding pause camera capture; **Dim screen** keeps the app open with a dark overlay.
 
+## Home Screen and fullscreen racing
+
+Tap **Install** in the web page header for the step-by-step iPhone Home Screen guide for Safari. The shortcut uses the RC Vision icon and opens the local viewer in an app-style window. Keep the camera iPhone’s native app open and both devices on the same Wi-Fi; the shortcut needs that camera online. If its address changes, add the updated address again. Steps follow [Apple’s Safari guide](https://support.apple.com/en-ie/guide/iphone/iphea86e5236/ios).
+
+**Fullscreen** includes a live lap timer, completed timed-lap count, current race phase, and **Start / Stop / Reset** controls. These use the same phone state and capture clock as the Race tab. Reset asks before ending the session and clearing lap/timer/bounds results; saved recordings and course geometry remain. Start again for fresh practice and the countdown. The controls stay available in portrait and landscape, including the iPhone fullscreen fallback.
+
 ## Track a car and time laps
 
 1. Fix the camera in its final position and open the phone’s web URL. The browser has **Track**, **Race**, **Device** and **Recordings** tabs. Setup is quiet: saving geometry does not start tracking.

@@ -79,6 +79,12 @@ final class HTTPServerTests: XCTestCase {
             let response = get(path, port: port); XCTAssertEqual(response.0, 200)
             XCTAssertNotNil(try JSONSerialization.jsonObject(with: response.1) as? [String: Any])
         }
+        let manifest = get("/manifest.webmanifest",port:port)
+        XCTAssertEqual(manifest.0,200)
+        let app = try XCTUnwrap(try JSONSerialization.jsonObject(with:manifest.1) as? [String:Any])
+        XCTAssertEqual(app["display"] as? String,"standalone"); XCTAssertEqual(app["start_url"] as? String,"/")
+        let icon = get("/app-icon.png",port:port)
+        XCTAssertEqual(icon.0,200); XCTAssertEqual(Array(icon.1.prefix(8)),[137,80,78,71,13,10,26,10])
         XCTAssertEqual(get("/snapshot", port: port).0, 503)
         XCTAssertEqual(get("/absent", port: port).0, 404)
         XCTAssertEqual(get("/api/camera/settings", port: port, method: "POST").0, 405)
