@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0c1219">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0c1219">
 <title>RC Vision</title>
 <style>
 :root{color-scheme:dark;font:15px/1.5 system-ui,-apple-system,sans-serif;background:#0c1219;color:#e9f0f6;--muted:#94a5b6;--border:#293744;--accent:#95edc6;--outer:#66dbe6;--inner:#c3a4ff;--gate:#ffd878}
@@ -10,6 +10,15 @@ header{display:flex;align-items:center;gap:14px;padding:16px 24px;border-bottom:
 @media(min-width:721px){.stage{position:sticky;top:16px}}
 @media(max-width:950px){.workspace{grid-template-columns:minmax(0,1fr) 300px;padding:14px;gap:14px}.panel{padding:15px}}
 @media(max-width:720px){header{padding:12px 15px}.workspace{display:flex;flex-direction:column;padding:12px}.stage,.side{width:100%}.viewer{min-height:190px}.viewer img{max-height:60vh}.tabs{margin:2px 0 12px}.panel{padding:17px}.clock{font-size:44px}.editor-bar{padding:9px}.editor-bar button{padding:7px 9px;font-size:12px}.badge{font-size:11px}.header-status{gap:5px}.viewer-tools{padding:8px}.editor-bar .row{gap:5px}footer{padding:4px 15px 20px}.stage:fullscreen .editor-bar{max-height:38vh;overflow:auto}}
+/* iPhone browsers may not offer fullscreen for a div. Fill the visible browser viewport instead. */
+body.viewer-expanded{position:fixed;top:var(--page-scroll);width:100%;overflow:hidden}
+.stage.full-window{position:fixed;z-index:1000;top:var(--view-top,0px);left:var(--view-left,0px);width:var(--view-width,100vw);height:var(--view-height,100dvh);display:flex;flex-direction:column;border:0;border-radius:0;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.stage.full-window .viewer{flex:1;min-height:0;aspect-ratio:auto;overflow:hidden}
+.stage.full-window .viewer img{height:100%;max-height:100%;min-height:0;width:100%}
+.stage.full-window .viewer-tools,.stage.full-window .editor-bar{flex-shrink:0}
+.stage.full-window .editor-bar{max-height:calc(var(--view-height,100dvh)*.38);overflow:auto}
+body.viewer-expanded .toast{z-index:1100}
+@media(max-height:450px){.stage.full-window .viewer-tools .hint{display:none}}
 </style>
 </head>
 <body>
@@ -93,7 +102,35 @@ function connect(){if(frozen)return;clearTimeout(reconnectTimer);$('stream').src
 $('stream').onerror=()=>{if(!frozen){clearTimeout(reconnectTimer);reconnectTimer=setTimeout(connect,2000)}};
 $('stream').onload=draw;
 action('reconnect',async()=>{if(frozen)thaw();else connect();await refresh()});
-action('fullscreen',async()=>{if(document.fullscreenElement)await document.exitFullscreen();else await $('stage').requestFullscreen()});
+// Fullscreen controller: native when available, otherwise an in-page viewport expansion.
+let expandedView=false, savedViewScroll=0, expandedBackground=[];
+function nativeFullscreen(){return document.fullscreenElement||document.webkitFullscreenElement}
+function updateExpandedViewport(){
+ if(expandedView){const v=window.visualViewport,style=$('stage').style;for(const [key,value]of Object.entries({top:v?.offsetTop||0,left:v?.offsetLeft||0,width:v?.width||window.innerWidth,height:v?.height||window.innerHeight}))style.setProperty('--view-'+key,value+'px')}
+ draw();
+}
+function syncFullscreen(){const active=expandedView||!!nativeFullscreen();text('fullscreen',active?'Exit fullscreen':'Fullscreen');$('fullscreen').setAttribute('aria-pressed',String(active));updateExpandedViewport()}
+function setExpandedView(active){
+ if(expandedView===active)return;
+ if(active){savedViewScroll=window.scrollY;document.body.style.setProperty('--page-scroll',-savedViewScroll+'px');expandedBackground=[...document.querySelectorAll('header,.side,footer,#camera-error')].map(el=>[el,el.inert]);for(const [el]of expandedBackground)el.inert=true}
+ expandedView=active;document.body.classList.toggle('viewer-expanded',active);$('stage').classList.toggle('full-window',active);
+ if(!active){for(const [el,inert]of expandedBackground)el.inert=inert;expandedBackground=[];document.body.style.removeProperty('--page-scroll');window.scrollTo(0,savedViewScroll)}
+ syncFullscreen();$('fullscreen').focus({preventScroll:true});
+}
+async function toggleFullscreen(){
+ if(expandedView){setExpandedView(false);return}
+ if(nativeFullscreen()){const exit=document.exitFullscreen||document.webkitExitFullscreen;if(exit)await exit.call(document);return}
+ const stage=$('stage'),request=stage.requestFullscreen;
+ if(typeof request==='function'){
+  try{await request.call(stage);if(nativeFullscreen()){syncFullscreen();return}}catch{} // Embedded or unsupported browsers use the same fallback.
+ }
+ setExpandedView(true);
+}
+action('fullscreen',toggleFullscreen);
+document.addEventListener('fullscreenchange',syncFullscreen);document.addEventListener('webkitfullscreenchange',syncFullscreen);
+window.addEventListener('resize',updateExpandedViewport);window.visualViewport?.addEventListener('resize',updateExpandedViewport);window.visualViewport?.addEventListener('scroll',updateExpandedViewport);
+document.addEventListener('keydown',event=>{if(event.key==='Escape'&&expandedView){event.preventDefault();event.stopImmediatePropagation();setExpandedView(false)}},true);
+// End fullscreen controller.
 function thaw(){frozen=false;if(frozenURL){URL.revokeObjectURL(frozenURL);frozenURL=null}text('freeze','Freeze frame');connect()}
 action('freeze',async()=>{if(frozen){thaw();return}const response=await fetch('/snapshot',{cache:'no-store',signal:AbortSignal.timeout(6000)});if(!response.ok)throw Error('No camera frame available');frozenURL=URL.createObjectURL(await response.blob());frozen=true;$('stream').src=frozenURL;text('freeze','Back to live')});
 function setTab(value){tab=value;document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.tab===tab)));for(const name of ['track','race','device','recordings'])$('panel-'+name).hidden=name!==tab;if(tab==='device')loadDevice().catch(e=>notice(e.message,true));if(tab==='recordings')loadRecordings().catch(e=>notice(e.message,true));syncUI()}

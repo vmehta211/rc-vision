@@ -100,6 +100,12 @@ Date: 2026-12-20 (America/Los_Angeles).
 - The supplied 788-frame two-lap recording now remains in practice with **zero timed laps**: the car never stops for the new countdown. Deterministic tests cover the complete stop/countdown/start sequence; the physical stopped-car countdown and tone audibility require a driving check on the course.
 - The final live scan produced 26-point outer/infield polygons and a cross-track gate; the browser draft was visually inspected and left unsaved for user review. An earlier scan omitted an ambiguous gate, so manual correction remains necessary around parked objects. Calibration stays a proposal until Save track; timing stays stopped until Start session.
 
+## iPhone browser fullscreen compatibility
+
+- Replaced the unconditional element `requestFullscreen()` call with feature detection and a viewport-filling fallback when the API is absent or rejects the request. The fallback retains controls/editing, updates on visual-viewport resize/rotation, restores scroll/background access on exit, and supports Escape.
+- JavaScript syntax and isolated checks pass for missing API, rejected native request, native entry/exit, viewport resize and scroll restoration. Browser fallback entry/exit was visually checked at desktop, 390×720 portrait and 720×390 landscape sizes. These browser checks do not emulate Safari’s own toolbar behavior on a physical client iPhone.
+- Version **0.7.1 (8)** contains the fix. Safari’s own browser chrome can remain visible; the page cannot force it away when native fullscreen is unavailable.
+
 ## Known limitations
 
 - M1/M2 prototype: no authentication/TLS, full-resolution snapshot, full-resolution production recording, full calibration, automatic multi-car tracking or drift scoring. No WebRTC/HLS.
