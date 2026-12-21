@@ -3,12 +3,15 @@ import RCVisionCore
 
 struct ContentView: View {
     @ObservedObject var model: AppModel
+    @State private var selectionMode = PreviewSelectionMode.none
     private var report: CameraReport { model.cameraReport }
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    CameraPreview(session: model.camera.session, orientationChanged: model.rotate)
+                    CameraPreview(session: model.camera.session, orientationChanged: model.rotate, selectionMode: selectionMode, race: model.race, selected: { command in
+                        model.race.command(command); selectionMode = .none
+                    })
                         .aspectRatio(16 / 9, contentMode: .fit)
                         .listRowInsets(EdgeInsets())
                         .background(.black)
@@ -19,6 +22,22 @@ struct ContentView: View {
                         Button("Retry camera") { model.camera.requestAccessAndStart() }
                     }
                 } header: { Text("Physical rear camera") }
+                Section("Car tracking and laps") {
+                    RaceDashboard(race: model.race)
+                    HStack {
+                        Button("Select car") { selectionMode = .car }.buttonStyle(.bordered)
+                        Button("Set start/finish") { selectionMode = .finishLine }.buttonStyle(.bordered)
+                    }
+                    if selectionMode != .none {
+                        Text(selectionMode == .car ? "Drag a tight box around the stationary car in the preview above." : "Drag a line across the track, along the start/finish tape.").foregroundStyle(.cyan)
+                        Button("Cancel selection") { selectionMode = .none }
+                    }
+                    HStack {
+                        Button("Reset laps and timer") { model.race.command(TrackingCommand(action: "reset")) }.buttonStyle(.bordered)
+                        Button("Stop tracking") { model.race.command(TrackingCommand(action: "stop")); selectionMode = .none }.buttonStyle(.bordered)
+                    }
+                    Text("Select the car, set the line, then drive. First crossing starts lap 1. Later crossings complete laps and announce the time from the iPhone. Reset waits for another first crossing. You can also draw the box and line in the browser. Keep the camera fixed.").font(.caption).foregroundStyle(.secondary)
+                }
                 Section("View on your Wi-Fi network") {
                     Text(model.serverMessage).font(.subheadline)
                     if !model.url.isEmpty {
@@ -68,6 +87,8 @@ struct ContentView: View {
                 Section("Diagnostics") {
                     metric("Capture", "captureFPS", "fps")
                     metric("Encoded stream", "streamFPS", "fps")
+                    metric("Tracking", "trackingFPS", "fps")
+                    metric("Tracking processing", "trackingMS", "ms")
                     metric("Processing", "processingMS", "ms")
                     metric("JPEG encode", "encodingMS", "ms")
                     metric("Frame age", "frameAgeMS", "ms")

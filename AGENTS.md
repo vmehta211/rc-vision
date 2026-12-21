@@ -7,5 +7,5 @@
 - Every consumer must bound pending work and drop stale frames. Encode once, fan out immutable JPEG data.
 - Check actual device formats and frame-rate ranges; never assume 4K/60 support.
 - Keep the Swift package core macOS-testable with `swift test`. Build the iOS target with Xcode when installed.
-- M1/M2 are current scope. Recording, calibration and CV remain extension points, not placeholder implementations presented as working.
+- M1/M2 and an initial single-car Vision tracker/lap timer are implemented. Recording, full calibration and multi-car identities remain future work. Keep live and recorded replay on the same RaceEngine. Lap timing uses car-center crossings of a finite line and capture PTS; never infer crossings through tracking gaps.
 - Record measured results separately from targets; sustained iPhone testing is mandatory before claiming performance.

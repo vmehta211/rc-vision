@@ -18,7 +18,7 @@ public final class Metrics {
         let now = ProcessInfo.processInfo.systemUptime
         if now - lastSample >= 1 {
             let elapsed = now - lastSample
-            for key in ["capture", "stream", "bytes"] {
+            for key in ["capture", "stream", "tracking", "bytes"] {
                 values[key == "bytes" ? "bytesPerSecond" : key + "FPS"] = counts[key, default: 0] / elapsed
                 counts[key] = 0
             }

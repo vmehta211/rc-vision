@@ -31,3 +31,13 @@ At 0, 5, 10, 20 and 30 minutes record `/api/status`: capture FPS, encoded FPS, p
 Expected: UI stays responsive; no queue growth or monotonic memory increase after warm-up; two streams remain live; thermal throttling is visible in effective stream settings. CPU percentage is process CPU with 100% representing one fully used core, so it can exceed 100%. Dropped/skipped includes intentional replacement when capture exceeds stream FPS and is not solely an error count.
 
 Repeat shorter exploratory runs with 4K capture and 60 FPS where offered. Record sustainable results instead of claiming targets. Do not deliberately overheat the phone. Authentication and a broader reliability stress suite belong to M4.
+
+## Single-car tracking and spoken laps
+
+- Mount the camera, select a tight box around a stationary car in the native app and separately in the browser; verify green-box alignment in portrait/landscape and with different stream sizes.
+- Draw the start/finish line on the actual cross-track tape. Confirm the first crossing starts lap 1 with count zero and announces it, then two complete circuits produce counts 1 and 2 with spoken lap times.
+- Reset mid-lap: count/history/time should clear, box/line remain, and timing should wait for the next crossing. Stop tracking and background the app: completed history should remain, in-progress lap should cancel, and reselection should be required.
+- Check spoken output with phone volume raised, voice enabled/disabled and any Bluetooth audio routing in use. Confirm the browser voice toggle controls the phone speaker.
+- Wiggle near the line, cross outside an endpoint and reverse across it: no duplicate completed laps. Test occlusion; the box must hide and no unseen crossing should be synthesized.
+- Change camera/capture format or rotate after calibration: the line/race should clear. Verify reselecting a lost car breaks crossing continuity; reset if a crossing was missed.
+- Observe tracking FPS/processing milliseconds and thermal state during a sustained run. Compare automatic crossing times against visual frame review before treating lap times as measured performance.

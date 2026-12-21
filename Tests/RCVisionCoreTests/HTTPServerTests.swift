@@ -108,6 +108,30 @@ final class HTTPServerTests: XCTestCase {
         wait(for: [frame], timeout: 5)
         XCTAssertNotNil(reconnected.contents().range(of: Data("X-Timestamp: 43.0".utf8)))
     }
+    func testTrackingCommandsValidateJSONAndOrigin() {
+        let (server, port, _) = launch(); defer { server.stop() }
+        let received = expectation(description: "valid reset delivered")
+        server.trackingHandler = { command in XCTAssertEqual(command.action, "reset"); received.fulfill() }
+        func post(_ body: String, type: String = "application/json", origin: String? = nil) -> Int {
+            let done = expectation(description: "tracking POST")
+            var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/api/tracking")!)
+            request.httpMethod = "POST"; request.httpBody = Data(body.utf8)
+            request.setValue(type, forHTTPHeaderField: "Content-Type")
+            if let origin { request.setValue(origin, forHTTPHeaderField: "Origin") }
+            var status = 0
+            URLSession.shared.dataTask(with: request) { _, response, error in
+                XCTAssertNil(error); status = (response as? HTTPURLResponse)?.statusCode ?? 0; done.fulfill()
+            }.resume()
+            wait(for: [done], timeout: 5)
+            return status
+        }
+        XCTAssertEqual(post("{\"action\":\"reset\"}"), 202)
+        wait(for: [received], timeout: 2)
+        XCTAssertEqual(post("{\"action\":\"select\"}"), 400)
+        XCTAssertEqual(post("{\"action\":\"reset\"}", type: "text/plain"), 415)
+        XCTAssertEqual(post("{\"action\":\"reset\"}", origin: "https://unrelated.example"), 403)
+        XCTAssertEqual(get("/api/tracking", port: port).0, 200)
+    }
     func testInvalidPortReportsFailure() {
         let server = HTTPServer(metrics: Metrics(), wifiOnly: false)
         let failed = expectation(description: "invalid port rejected")

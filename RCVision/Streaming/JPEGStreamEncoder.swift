@@ -21,6 +21,7 @@ final class JPEGStreamEncoder: StreamEncoder {
     private var lastSeenPTS: CMTime?
     private var accepting = false
     private let lock = NSLock()
+    var frameProvider: (TimestampedFrame) -> (frame: TimestampedFrame, box: TrackBox?, line: FinishLine?) = { ($0, nil, nil) }
     var onFrame: (EncodedFrame) -> Void = { _ in }
 
     init(metrics: Metrics) {
@@ -57,7 +58,9 @@ final class JPEGStreamEncoder: StreamEncoder {
         let thermal = ProcessInfo.processInfo.thermalState
         let fps = thermal == .critical ? min(configuration.fps, 5) : thermal == .serious ? min(configuration.fps, 15) : configuration.fps
         let width = thermal == .critical ? min(configuration.width, 640) : thermal == .serious ? min(configuration.width, 1280) : configuration.width
-        guard now - lastEncodeTime >= 1 / Double(fps), let frame = mailbox.take() else { return }
+        guard now - lastEncodeTime >= 1 / Double(fps), let captureFrame = mailbox.take() else { return }
+        let packet = frameProvider(captureFrame)
+        let frame = packet.frame
         guard frame.presentationTime != lastSeenPTS else { return }
         lastEncodeTime = now; lastSeenPTS = frame.presentationTime
         metrics.set("effectiveStreamFPS", Double(fps)); metrics.set("effectiveStreamWidth", Double(width))
@@ -65,8 +68,9 @@ final class JPEGStreamEncoder: StreamEncoder {
             let image = CIImage(cvPixelBuffer: frame.pixelBuffer)
             let scale = min(1, CGFloat(width) / max(image.extent.width, image.extent.height))
             let resized = image.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+            let annotated = TrackingOverlay.draw(on: resized, box: packet.box, line: packet.line)
             let encodingStart = ProcessInfo.processInfo.systemUptime
-            guard let jpeg = context.jpegRepresentation(of: resized, colorSpace: colorSpace, options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: configuration.quality]) else { metrics.add("dropped"); return }
+            guard let jpeg = context.jpegRepresentation(of: annotated, colorSpace: colorSpace, options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: configuration.quality]) else { metrics.add("dropped"); return }
             let done = ProcessInfo.processInfo.systemUptime
             metrics.set("encodingMS", (done - encodingStart) * 1000)
             metrics.set("processingMS", (done - now) * 1000)

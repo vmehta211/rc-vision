@@ -24,6 +24,8 @@ public final class HTTPServer {
     public var statusProvider: () -> [String: Any] = { [:] }
     public var capabilitiesProvider: () -> [String: Any] = { [:] }
     public var settingsProvider: () -> [String: Any] = { [:] }
+    public var trackingProvider: () -> [String: Any] = { [:] }
+    public var trackingHandler: ((TrackingCommand) -> Void)?
     public var onState: (String) -> Void = { _ in }
     public init(metrics: Metrics, wifiOnly: Bool = true) { self.metrics = metrics; self.wifiOnly = wifiOnly }
 
@@ -89,6 +91,7 @@ public final class HTTPServer {
         }
     }
     private func route(_ request: HTTPRequest, id: UUID) {
+        if request.path == "/api/tracking" { tracking(request, id: id); return }
         guard request.method == "GET" else { reply(id, status: "405 Method Not Allowed", text: "Read-only M1/M2 server"); return }
         switch request.path {
         case "/":
@@ -112,9 +115,21 @@ public final class HTTPServer {
         default: reply(id, status: "404 Not Found", text: "Not found")
         }
     }
-    private func json(_ id: UUID, object: [String: Any]) {
+    private func tracking(_ request: HTTPRequest, id: UUID) {
+        if request.method == "GET" { json(id, object: trackingProvider()); return }
+        guard request.method == "POST" else { reply(id, status: "405 Method Not Allowed", text: "Use GET or POST"); return }
+        guard request.headers["content-type"]?.split(separator: ";").first?.trimmingCharacters(in: .whitespaces).lowercased() == "application/json" else { reply(id, status: "415 Unsupported Media Type", text: "Use application/json"); return }
+        if let origin = request.headers["origin"], origin.lowercased() != "http://" + (request.headers["host"] ?? "").lowercased() {
+            reply(id, status: "403 Forbidden", text: "Same-origin requests only"); return
+        }
+        guard let command = try? JSONDecoder().decode(TrackingCommand.self, from: request.body), command.isValid else { reply(id, status: "400 Bad Request", text: "Invalid tracking command or normalized coordinates"); return }
+        guard let trackingHandler else { reply(id, status: "503 Service Unavailable", text: "Tracking unavailable"); return }
+        trackingHandler(command)
+        json(id, object: ["accepted": true], status: "202 Accepted")
+    }
+    private func json(_ id: UUID, object: [String: Any], status: String = "200 OK") {
         guard let body = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) else { reply(id, status: "500 Internal Server Error", text: "Status unavailable"); return }
-        sendResponse(id, type: "application/json", body: body)
+        sendResponse(id, status: status, type: "application/json", body: body)
     }
     private func reply(_ id: UUID, status: String, text: String) { sendResponse(id, status: status, type: "text/plain; charset=utf-8", body: Data(text.utf8)) }
     private func sendResponse(_ id: UUID, status: String = "200 OK", type: String, body: Data) { send(HTTPWire.response(status: status, type: type, body: body), id: id, close: true) }

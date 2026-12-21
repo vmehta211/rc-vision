@@ -27,12 +27,24 @@ Date: 2026-12-20 (America/Los_Angeles).
 - Provisioning profile embedded in this build expires at 2027-12-21 02:20:23 UTC; renewal behavior follows Apple's account/profile policy.
 - Camera/Local Network permissions, actual camera stream and sustained performance still require physical verification. Installation and launch do not establish the 30-minute benchmark.
 
+## Single-car tracking / lap-timing verification
+
+- User reported the original live stream working on the iPhone.
+- Reviewed local `IMG_5723.MOV`: 26.275 seconds, 1920×1080, approximately 29.97 FPS, 788 HEVC frames. Original media is untouched and excluded from Git, along with local analysis artifacts.
+- Replayed all 788 frames through the shared Apple Vision tracker and RaceEngine. Tracking stayed valid for 788/788 frames, minimum confidence approximately 0.63. Sampled stills visually checked the green box against the car around the entire circuit.
+- A manually placed line along the cross-track tape produced first start at interpolated capture time approximately 1.710 s (confirmed at 1.800 s), lap 1 ending at 13.937 s for **12.227 s**, and lap 2 ending at 24.298 s for **10.361 s**. These are recording-derived estimates with a manually placed line, not calibrated physical timing measurements.
+- Replay processing took approximately 39.7 seconds on this Intel Mac; this does not establish real-time iPhone tracking performance.
+- Core suite now passes **18 tests**, including finite-line endpoints, first start, two forward laps, reverse rejection, reset, suspension, bounded history, hysteresis (including a car dwelling near the line), debounce, tracking gaps, fragmented POSTs, JSON validation and Origin rejection, plus the existing HTTP/streaming tests.
+- Generic iOS build passes. Browser smoke test confirms line selection reaches the server with normalized coordinates, voice toggles, reset preserves the line and returns to waiting with zero completed laps, and no browser console errors.
+- Signed tracking/timing update built, code signature verified, installed and launched successfully on the connected iPhone at 18:55 PST. Process remained running after launch.
+- Live on-device car selection, native preview alignment, spoken audio audibility and sustained tracking performance require physical confirmation with the RC car. No annotated video was created; overlays are for live camera/stream only.
+
 ## Known limitations
 
-- M1/M2 prototype: no authentication/TLS, remote settings write, full-resolution snapshot, recording, calibration, tracking, lap timing or drift scoring. No WebRTC/HLS.
+- M1/M2 prototype: no authentication/TLS, remote settings write, full-resolution snapshot, recording, full calibration, automatic multi-car tracking or drift scoring. No WebRTC/HLS.
 - Camera defaults and supported formats must be verified on the actual device. Simulator cannot emulate the physical rear ultra-wide lens.
 - The snapshot reuses the stream JPEG to preserve one encode per frame. A separate full-resolution request path is M3.
-- The web viewer is read-only except local fullscreen/reconnect/snapshot actions. Native controls configure the camera and stream.
+- The web viewer can configure tracking, finish line, lap reset/stop and voice. Camera settings remain read-only remotely. Native controls configure the camera and stream.
 - The app must remain foregrounded; screen lock/background pauses capture and server. Dim mode avoids locking.
 - Native camera/stream settings are session-local and reset on relaunch. Wi-Fi IPv4 URL discovery currently uses iPhone interface en0; IPv6-only networks are not covered.
 - Listener failures show an error and have a manual Restart server action. Network changes trigger automatic restart; the browser must use the new URL after an IP address change.

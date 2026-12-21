@@ -7,6 +7,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+        AF7100AE711A4B04BB000003 /* RaceDashboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF7100AE711A4B04AA000003; };
+        AF7100AE711A4B04BB000002 /* LapAnnouncer.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF7100AE711A4B04AA000002; };
+        AF7100AE711A4B04BB000001 /* RaceTrackingConsumer.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF7100AE711A4B04AA000001; };
         B1436EEAC168401EA0A80001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B1436EEAC168401EA0A80002 /* Assets.xcassets */; };
 		0565E856EBAEB4B64C2FCB8F /* RCVision/Streaming/JPEGStreamEncoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = D73F0B992B0C832CE404C7F9 /* RCVision/Streaming/JPEGStreamEncoder.swift */; };
 		0C03D4C5AFF714EDB486765B /* RCVision/App/ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02E07A0DA9A2D50AC7664035 /* RCVision/App/ContentView.swift */; };
@@ -20,6 +23,9 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+        AF7100AE711A4B04AA000003 /* RaceDashboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RCVision/App/RaceDashboard.swift; sourceTree = SOURCE_ROOT; };
+        AF7100AE711A4B04AA000002 /* LapAnnouncer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RCVision/App/LapAnnouncer.swift; sourceTree = SOURCE_ROOT; };
+        AF7100AE711A4B04AA000001 /* RaceTrackingConsumer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RCVision/App/RaceTrackingConsumer.swift; sourceTree = SOURCE_ROOT; };
         B1436EEAC168401EA0A80002 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = RCVision/App/Assets.xcassets; sourceTree = SOURCE_ROOT; };
 		02E07A0DA9A2D50AC7664035 /* RCVision/App/ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RCVision/App/ContentView.swift; sourceTree = SOURCE_ROOT; };
 		38A007151ABE87CC01A5B6E9 /* RCVision.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; path = RCVision.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -48,7 +54,10 @@
 			isa = PBXGroup;
 			children = (
 				B1436EEAC168401EA0A80002 /* Assets.xcassets */,
-				8A9583385359DB146703F6D5 /* RCVision/App/AppModel.swift */,
+				AF7100AE711A4B04AA000001 /* RaceTrackingConsumer.swift */,
+                AF7100AE711A4B04AA000002 /* LapAnnouncer.swift */,
+                AF7100AE711A4B04AA000003 /* RaceDashboard.swift */,
+                8A9583385359DB146703F6D5 /* RCVision/App/AppModel.swift */,
 				5EDCC21D82C994D17BF50423 /* RCVision/App/CameraPreview.swift */,
 				02E07A0DA9A2D50AC7664035 /* RCVision/App/ContentView.swift */,
 				F185F834A17C9F744FC8D8C8 /* RCVision/App/DeviceDiagnostics.swift */,
@@ -137,6 +146,9 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+                AF7100AE711A4B04BB000003 /* RaceDashboard.swift in Sources */,
+                AF7100AE711A4B04BB000002 /* LapAnnouncer.swift in Sources */,
+                AF7100AE711A4B04BB000001 /* RaceTrackingConsumer.swift in Sources */,
 				1C586F60E31BAAD3495EBD4C /* RCVision/App/AppModel.swift in Sources */,
 				6389A1F79C977FAF72977FD4 /* RCVision/App/CameraPreview.swift in Sources */,
 				0C03D4C5AFF714EDB486765B /* RCVision/App/ContentView.swift in Sources */,

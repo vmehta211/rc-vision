@@ -3,3 +3,7 @@
 *.xcuserstate
 xcuserdata/
 .DS_Store
+
+# Local test footage and analysis artifacts
+/IMG_5723.MOV
+/edit/

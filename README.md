@@ -1,6 +1,6 @@
 # RC Vision
 
-A native iPhone camera and local Wi-Fi MJPEG viewer for RC tracks. M1 (camera) and M2 (network streaming) are implemented. No cloud, paid developer membership, external server, or third-party packages are needed.
+A native iPhone camera and local Wi-Fi MJPEG viewer for RC tracks. M1 (camera) and M2 (network streaming) are implemented, with an initial single-car tracker and spoken lap timing. No cloud, paid developer membership, external server, or third-party packages are needed.
 
 Default: physical rear **0.5× ultra-wide**, **1920×1080 at 30 FPS**, JPEG stream up to 1920 pixels on the long edge at 30 FPS, quality 70%, HTTP port **8080**. These are settings and benchmark targets, not measured sustained performance claims.
 
@@ -15,6 +15,21 @@ Default: physical rear **0.5× ultra-wide**, **1920×1080 at 30 FPS**, JPEG stre
 
 A free provisioning profile expires periodically (typically seven days); run from Xcode again to renew it. Once installed, streaming needs only the iPhone and Wi-Fi: disconnect the Mac. Keep the app in the foreground. Screen locking and backgrounding pause camera capture; **Dim screen** keeps the app open with a dark overlay.
 
+## Track a car and time laps
+
+1. Fix the camera in its final position. In the browser or native app, choose **Select car** and drag a tight box around the stationary car.
+2. Choose **Set start/finish** and drag a line across the driving lane along the start/finish tape. The line appears yellow; the tracked car has a green box in both the native preview and MJPEG stream.
+3. Drive. The first car-center crossing starts timing and announces the running lap. Subsequent crossings in the same direction finish a lap and announce its count and time **from the iPhone speaker**. The dashboard shows completed laps, current time, last lap and best lap.
+4. **Reset laps and timer** clears all lap history and waits for the next crossing, preserving the selected car and finish line. **Stop tracking** cancels the in-progress lap while retaining completed laps and the line. Voice can be toggled from either interface.
+
+The tracker follows a manually selected object using Apple Vision; it does not automatically classify RC cars or reacquire a lost car. If tracking is lost, the box disappears. Reselect the car. Crossings during a gap are not inferred. Reacquisition breaks crossing continuity while retaining elapsed lap time, so reset if a crossing was missed.
+
+The lap gate uses the **car center**, a finite line segment, a small hysteresis band, the first crossing's direction and a two-second minimum lap interval. Crossing times are interpolated between capture timestamps. Displayed hundredths are not a claim of 10 ms physical accuracy. Camera movement, occlusion, motion blur, perspective, line placement and frame rate affect results. Rotate the phone or change camera/capture mode only before setting up a race; these changes clear the line and race state. Backgrounding stops tracking and cancels the in-progress lap, retaining completed laps and the line. Reselect the car after returning.
+
+Annotated streaming is limited to the tracking rate (up to 30 FPS, reduced under thermal pressure) and uses the exact analyzed frame for box alignment. Original capture resolution/FPS stay independently configured. The native preview displays the latest tracking result.
+
+This is one-car tracking, not multi-vehicle identity tracking or full track calibration. Start/finish selection and race history are session-local. Set up again after relaunch.
+
 ## What works now
 
 - Physical ultra-wide / wide camera selection, live preview and portrait/landscape rotation.
@@ -25,7 +40,7 @@ A free provisioning profile expires periodically (typically seven days); run fro
 - Configurable port, Wi-Fi IPv4 address, URL QR code, Bonjour `_http._tcp` advertisement and Wi-Fi listener restart.
 - Native/browser metrics, screen sleep prevention, dim mode, basic thermal reduction (serious: max 1280 / 15 FPS; critical: max 640 / 5 FPS).
 
-The browser has live preview, fullscreen when available, snapshot, reconnect and diagnostics. Camera and stream settings are changed **on the iPhone** in M1/M2. Apply stream settings and port changes with their respective buttons.
+The browser has live preview, fullscreen when available, snapshot, reconnect, diagnostics, car/line selection, lap timing, reset and iPhone voice controls. Camera and stream settings are changed **on the iPhone** in M1/M2. Apply stream settings and port changes with their respective buttons.
 
 ## HTTP interface
 
@@ -38,11 +53,13 @@ The browser has live preview, fullscreen when available, snapshot, reconnect and
 | `GET /api/status` | Camera/device state and metrics |
 | `GET /api/camera/capabilities` | Physical camera IDs and supported modes |
 | `GET /api/camera/settings` | Applied settings; `remoteSettingsWritable: false` |
+| `GET /api/tracking` | Tracking box and lap state |
+| `POST /api/tracking` | JSON car/line selection, reset, stop and voice controls |
 | `POST /api/camera/settings` | 405; remote configuration is M3 |
 
-HTTP is restricted to Wi-Fi in the iPhone app, with no router changes. M1/M2 has **no authentication or TLS**: use a trusted private network. PIN/token access is M4. Up to 16 sockets (including ordinary HTTP requests) are allowed; two concurrent streams are covered by automated socket tests. Ten-second request/stalled-send timeouts and an 8 KiB header limit bound resource use. No HTTP/2, request bodies, CORS or keep-alive API connections.
+HTTP is restricted to Wi-Fi in the iPhone app, with no router changes. M1/M2 has **no authentication or TLS**: use a trusted private network. PIN/token access is M4. Up to 16 sockets (including ordinary HTTP requests) are allowed; two concurrent streams are covered by automated socket tests. Ten-second request/stalled-send timeouts and an 8 KiB header limit bound resource use. No HTTP/2, chunked request bodies, CORS or keep-alive API connections. Tracking commands accept at most 2 KiB of JSON; content type and browser Origin are validated. Camera settings remain read-only remotely.
 
-The viewer retries errors, refreshes after foregrounding, and renews the MJPEG connection every 60 seconds to recover silent stream stalls. The server stays independent of any browser. Offline operation uses no CDN, hosted assets or external JavaScript.
+The race dashboard polls status every 500 ms and interpolates the on-screen clock between replies; lap timing itself stays on the iPhone capture clock. The viewer retries errors, refreshes after foregrounding, and renews the MJPEG connection every 60 seconds to recover silent stream stalls. The server stays independent of any browser. Offline operation uses no CDN, hosted assets or external JavaScript.
 
 ## Build and test
 
@@ -62,7 +79,7 @@ swift run StreamFixture
 # Browse http://127.0.0.1:8081/; Ctrl-C stops the test server.
 ```
 
-This fixture uses changing green frames, never a camera, and does not measure iPhone capture/encoding performance. Its networking permits loopback for development tests; the shipping iPhone app requires Wi-Fi.
+This fixture uses a moving synthetic rectangle on a green background, never a camera, and does not measure iPhone capture/encoding performance. Its networking permits loopback for development tests; the shipping iPhone app requires Wi-Fi.
 
 ## Troubleshooting
 

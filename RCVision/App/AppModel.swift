@@ -24,6 +24,9 @@ final class AppModel: ObservableObject {
     @Published var stabilization = false
     @Published private(set) var streamingEnabled = true
     let camera: CameraService
+    let race: RaceTrackingConsumer
+    private let announcer = LapAnnouncer()
+    private var currentOrientation: AVCaptureVideoOrientation?
     private let statistics = Metrics()
     private let encoder: JPEGStreamEncoder
     private let server: HTTPServer
@@ -39,13 +42,21 @@ final class AppModel: ObservableObject {
 
     init() {
         let distributor = FrameDistributor()
+        race = RaceTrackingConsumer(metrics: statistics)
         encoder = JPEGStreamEncoder(metrics: statistics)
         camera = CameraService(distributor: distributor, metrics: statistics)
         server = HTTPServer(metrics: statistics)
+        distributor.add(race)
         distributor.add(encoder)
+        let race = race
+        encoder.frameProvider = { race.streamingFrame(for: $0) }
+        race.onSilence = { [weak self] in DispatchQueue.main.async { self?.announcer.stop() } }
+        race.onAnnouncement = { [weak self] text in DispatchQueue.main.async { self?.announcer.say(text) } }
         let server = server, store = store
         encoder.onFrame = { server.publish($0) }
-        server.statusProvider = { store.readStatus() }
+        server.statusProvider = { store.readStatus().merging(["race": race.json()]) { _, new in new } }
+        server.trackingProvider = { race.json() }
+        server.trackingHandler = { race.command($0) }
         server.capabilitiesProvider = { store.readCapabilities() }
         server.settingsProvider = { store.readSettings() }
         server.onState = { [weak self] message in DispatchQueue.main.async { self?.serverMessage = message } }
@@ -77,6 +88,7 @@ final class AppModel: ObservableObject {
             camera.requestAccessAndStart()
             if streamingEnabled { encoder.configure(appliedStream); encoder.start(); updateNetwork() }
         } else {
+            race.command(TrackingCommand(action: "stop")); announcer.stop()
             camera.stop(); encoder.stop(); server.stop(); serverStarted = false
             UIApplication.shared.isIdleTimerDisabled = false
         }
@@ -112,16 +124,21 @@ final class AppModel: ObservableObject {
     }
     func selectCamera(_ id: String) {
         guard let option = cameraReport.cameras.first(where: { $0.id == id }), let first = option.modes.first else { return }
+        race.invalidateGeometry(); announcer.stop()
         resetControls()
         camera.select(id: id, mode: option.modes.contains(cameraReport.mode) ? cameraReport.mode : first)
     }
-    func selectMode(_ mode: CaptureMode) { resetControls(); camera.select(id: cameraReport.selectedID, mode: mode) }
+    func selectMode(_ mode: CaptureMode) { race.invalidateGeometry(); announcer.stop(); resetControls(); camera.select(id: cameraReport.selectedID, mode: mode) }
     private func resetControls() { exposureBias = 0; exposureLocked = false; focusLocked = false; whiteBalanceLocked = false; stabilization = false }
     func applyCameraControls() {
         camera.controls(exposureBias: Float(exposureBias), exposureLock: exposureLocked, focusLock: focusLocked, whiteBalanceLock: whiteBalanceLocked, stabilization: stabilization)
         refreshStatus()
     }
-    func rotate(_ orientation: AVCaptureVideoOrientation) { camera.rotate(to: orientation) }
+    func rotate(_ orientation: AVCaptureVideoOrientation) {
+        if let currentOrientation, currentOrientation != orientation { race.invalidateGeometry(); announcer.stop() }
+        currentOrientation = orientation
+        camera.rotate(to: orientation)
+    }
     private func refreshStatus() {
         let resources = diagnostics.sample()
         if let memory = resources.memoryMB { statistics.set("memoryMB", memory) }
