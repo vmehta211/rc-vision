@@ -6,6 +6,7 @@ import RCVisionCore
 
 @MainActor
 final class AppModel: ObservableObject {
+    private var cameraCheckRunning = false
     @Published private(set) var cameraReport = CameraReport()
     @Published private(set) var metrics: [String: Double] = [:]
     @Published private(set) var serverMessage = "Stopped"
@@ -83,6 +84,7 @@ final class AppModel: ObservableObject {
         server.trackingProvider = { race.json() }
         server.trackingCommandHandler = { [weak self] command,reply in DispatchQueue.main.async {
             guard let self else { reply(false,"App unavailable"); return }
+            if self.cameraCheckRunning { reply(false,"Wait for the camera capability check to finish.");return }
             if ["start","detectTape"].contains(command.action) && (!self.captureEnabled || !self.cameraReport.running) { reply(false,"Resume the camera in Device before starting or detecting tape."); return }
             self.race.command(command,completion:reply)
         } }
@@ -202,7 +204,7 @@ final class AppModel: ObservableObject {
         recorder.log("diagnostics", fields:["metrics":metrics,"thermal":thermalState,"battery":batteryLabel,"cameraRunning":cameraReport.running,"cameraError":cameraReport.error])
         status["recording"] = recorder.status
         status["lastFrameTimestamp"] = metrics["lastFrameTimestamp"]
-        let capabilities: [String: Any] = ["cameras": cameraReport.cameras.map { ["id": $0.id, "name": $0.name, "modes": $0.modes.map(\.json)] as [String: Any] }, "focusLockSupported": cameraReport.focusSupported, "exposureLockSupported": cameraReport.exposureSupported, "whiteBalanceLockSupported": cameraReport.whiteBalanceSupported, "stabilizationSupported": cameraReport.stabilizationSupported, "exposureBiasMin":cameraReport.exposureBiasRange.lowerBound, "exposureBiasMax":cameraReport.exposureBiasRange.upperBound]
+        let capabilities: [String: Any] = ["multiCamera":cameraReport.multiCameraCapabilities,"cameras": cameraReport.cameras.map { ["id": $0.id, "name": $0.name, "modes": $0.modes.map(\.json)] as [String: Any] }, "focusLockSupported": cameraReport.focusSupported, "exposureLockSupported": cameraReport.exposureSupported, "whiteBalanceLockSupported": cameraReport.whiteBalanceSupported, "stabilizationSupported": cameraReport.stabilizationSupported, "exposureBiasMin":cameraReport.exposureBiasRange.lowerBound, "exposureBiasMax":cameraReport.exposureBiasRange.upperBound]
         let settings: [String: Any] = ["cameraID": cameraReport.selectedID, "capture": cameraReport.mode.json, "stream": ["longEdge": appliedStream.width, "fps": appliedStream.fps, "jpegQuality": appliedStream.quality], "exposureBias": exposureBias, "exposureLocked": exposureLocked, "focusLocked": focusLocked, "whiteBalanceLocked": whiteBalanceLocked, "stabilization": stabilization, "remoteSettingsWritable": true, "captureEnabled":captureEnabled, "streamingEnabled":streamingEnabled, "recordingEnabled":recordingEnabled, "recordingActive":recorder.isRecording, "dimScreen":dimScreen, "audioVolume":audioVolume, "alertVolume":alertVolume, "orientation":orientationName]
         store.update(status: status, capabilities: capabilities, settings: settings)
     }
@@ -218,7 +220,14 @@ final class AppModel: ObservableObject {
     private func remote(_ command: RemoteControlCommand, reply: @escaping (Bool,String)->Void) {
         guard command.isValid, active else { reply(false,"Keep RC Vision open on the iPhone."); return }
         func reject(_ message:String) { recorder.log("deviceCommandRejected",fields:["action":command.action,"message":message]); reply(false,message) }
+        if cameraCheckRunning && ["camera","capture","restartCamera","orientation","exposure","probeMultiCamera"].contains(command.action) { reject("Wait for the camera capability check to finish.");return }
         switch command.action {
+        case "probeMultiCamera":
+            guard !race.viewState().snapshot.session.active else { reject("Stop the session before testing both cameras.");return }
+            guard cameraReport.multiCameraCapabilities["rearWideUltraWideSupported"] as? Bool == true else { reject("This phone does not report a supported wide/ultra-wide pair.");return }
+            cameraCheckRunning = true
+            camera.probeMultiCamera { [weak self] in DispatchQueue.main.async { self?.cameraCheckRunning = false;self?.applyCameraControls();self?.refreshStatus() } }
+            reply(true,"Testing both rear cameras for two seconds. The original camera resumes afterward.");return
         case "camera":
             guard let option = cameraReport.cameras.first(where:{ $0.id == command.cameraID }), let width = command.width, let height = command.height, let fps = command.fps else { reject("Camera unavailable"); return }
             let mode = CaptureMode(width:width,height:height,fps:fps)

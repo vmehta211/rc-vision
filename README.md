@@ -128,3 +128,5 @@ This fixture uses a moving synthetic rectangle on a green background, never a ca
 See [future multi-car TODO](RCVision/Documentation/TODO.md), [architecture and plan](RCVision/Documentation/PLAN.md), [physical-device test protocol](RCVision/Documentation/DEVICE_TESTING.md) and [verification results / limitations](RCVision/Documentation/RESULTS.md).
 
 Replay only the measured car centers and acquisition/loss markers from a debug log with `swift run TrackingReplay --observations INPUT.jsonl OUTPUT.json`. This diagnoses timer decisions independently of video re-tracking; supply private logs locally.
+
+Dual-camera capture feasibility has been checked on the paired iPhone. Tracking currently uses one selected lens; calibrated fusion remains unimplemented. See [dual-camera assessment and required integration](RCVision/Documentation/DUAL_CAMERA.md).

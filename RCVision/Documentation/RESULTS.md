@@ -171,3 +171,10 @@ Date: 2026-12-20 (America/Los_Angeles).
 - All 75 Swift package tests passed. New policy tests reject stationary, ambiguous, distant, appearance/scale-mismatched, stale and missing evidence, bound repeated handoff, require stable Vision to rearm and preserve legacy log decoding. Clean signed Release device build passed. Live iPhone driving validation remains necessary.
 
 - Installed/launched 0.10.3 (14) on the paired iPhone over Wi-Fi. Strict code signature verification passed. Verified live capture and restored the saved course, camera/audio/recording preferences and three existing lap results; the session remains stopped. No saved recordings were deleted.
+
+## Dual-camera capture assessment — 0.10.4 (15)
+
+- Verified the paired phone reports a supported physical wide/ultra-wide MultiCam device set. Added read-only capability/formats diagnostics and a stopped-session two-second capture probe. Probe frames never enter the race/stream/recording pipeline; only scalar per-camera diagnostics are retained.
+- Actual simultaneous 720p/15 probe: wide 31 frames at 14.999 FPS; ultra-wide 29 frames at 15.001 FPS. Hardware cost 0.50; system pressure cost about 0.334. These are short capture-only results, not dual Vision throughput or sustainable thermal measurements. Both cameras' first/last capture PTS are retained privately for diagnosis; no callback synchronization or timing accuracy is claimed.
+- Sequential fixed-tripod snapshots show the wide lens includes the start/finish strip with greater detail but cannot cover the whole course. The selected original camera and all saved course/results/settings were restored and verified. Dual-camera racing/fusion remains off pending calibration, association and sustained validation, as documented in DUAL_CAMERA.md.
+- All 75 Swift package tests passed; signed Release iOS build and strict code signature verification passed. Installed/launched 0.10.4 (15) over Wi-Fi and exercised the real diagnostic HTTP command. User-owned `.swiftpm` files and private snapshots/probe JSON were not changed or committed.

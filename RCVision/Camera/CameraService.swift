@@ -20,6 +20,7 @@ struct CameraOption: Identifiable {
 
 struct CameraReport {
     var cameras: [CameraOption] = []
+    var multiCameraCapabilities:[String:Any] = [:]
     var selectedID = ""
     var mode = CaptureMode.initial
     var running = false
@@ -37,6 +38,8 @@ final class CameraService: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     private let sampleQueue = DispatchQueue(label: "rcvision.camera.frames", qos: .userInitiated)
     private let output = AVCaptureVideoDataOutput()
     private var input: AVCaptureDeviceInput?
+    private var diagnosticSession:AVCaptureMultiCamSession?
+    private var diagnosticCollector:MultiCameraDiagnosticCollector?
     private var report = CameraReport()
     private var devices: [String: AVCaptureDevice] = [:]
     private let distributor: FrameDistributor
@@ -89,7 +92,27 @@ final class CameraService: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         } catch { report.error = error.localizedDescription; report.running = session.isRunning; emit() }
     }
     private func discoverAndConfigure() throws {
-        let found = AVCaptureDevice.DiscoverySession(deviceTypes: [.builtInUltraWideCamera, .builtInWideAngleCamera], mediaType: .video, position: .back).devices
+        let discovery = AVCaptureDevice.DiscoverySession(deviceTypes: [.builtInUltraWideCamera, .builtInWideAngleCamera], mediaType: .video, position: .back)
+        let found = discovery.devices
+        let supportedSets = discovery.supportedMultiCamDeviceSets
+        let wide = found.first { $0.deviceType == .builtInWideAngleCamera }
+        let ultra = found.first { $0.deviceType == .builtInUltraWideCamera }
+        report.multiCameraCapabilities = [
+            "deviceSupported":AVCaptureMultiCamSession.isMultiCamSupported,
+            "rearWideUltraWideSupported":wide != nil && ultra != nil && supportedSets.contains { $0.contains(wide!) && $0.contains(ultra!) },
+            "simultaneousDeviceSets":supportedSets.map { set in set.map { $0.deviceType.rawValue }.sorted() },
+            "cameras":found.map { device -> [String:Any] in
+                let formats = device.formats.filter { $0.isMultiCamSupported }.compactMap { format -> [String:Any]? in
+                    let d = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
+                    guard [(1280,720),(1920,1080),(3840,2160)].contains(where:{ $0.0 == Int(d.width) && $0.1 == Int(d.height) }) else { return nil }
+                    let fps = [15,30,60].filter { rate in format.videoSupportedFrameRateRanges.contains { $0.minFrameRate <= Double(rate) && $0.maxFrameRate >= Double(rate) } }
+                    guard !fps.isEmpty else { return nil }
+                    return ["width":Int(d.width),"height":Int(d.height),"fps":fps,"horizontalFieldOfView":Double(format.videoFieldOfView)]
+                }
+                return ["id":device.uniqueID,"deviceType":device.deviceType.rawValue,"formats":formats]
+            },
+            "captureActive":false,"fusionActive":false
+        ]
         devices = Dictionary(uniqueKeysWithValues: found.map { ($0.uniqueID, $0) })
         report.cameras = found.map { device in
             let modes = Set(device.formats.flatMap { format -> [CaptureMode] in
@@ -168,6 +191,87 @@ final class CameraService: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         report.whiteBalanceSupported = device.isWhiteBalanceModeSupported(.locked)
         report.exposureBiasRange = Double(device.minExposureTargetBias)...Double(device.maxExposureTargetBias)
     }
+    /// Two-second stopped-session diagnostic. Probe buffers never enter racing, streaming or recording.
+    func probeMultiCamera(completion:@escaping ()->Void) {
+        queue.async {
+            guard self.diagnosticSession == nil, self.report.multiCameraCapabilities["rearWideUltraWideSupported"] as? Bool == true else { completion(); return }
+            let originalID = self.report.selectedID, originalMode = self.report.mode
+            let selected = self.devices.values.filter { [.builtInWideAngleCamera,.builtInUltraWideCamera].contains($0.deviceType) }
+            let originals = selected.map { ($0,$0.activeFormat,$0.activeVideoMinFrameDuration,$0.activeVideoMaxFrameDuration) }
+            self.session.stopRunning(); self.report.running = false
+            self.session.beginConfiguration()
+            if let originalInput = self.input { self.session.removeInput(originalInput);self.input = nil }
+            self.session.commitConfiguration()
+            self.report.multiCameraCapabilities["probeStatus"] = "running";self.emit()
+            let probe = AVCaptureMultiCamSession(), collector = MultiCameraDiagnosticCollector()
+            self.diagnosticSession = probe;self.diagnosticCollector = collector
+            var costs:[String:Any] = [:]
+            func finish(_ error:String? = nil) {
+                probe.stopRunning()
+                for output in probe.outputs { (output as? AVCaptureVideoDataOutput)?.setSampleBufferDelegate(nil,queue:nil) }
+                probe.beginConfiguration()
+                for input in probe.inputs { probe.removeInput(input) }
+                for output in probe.outputs { probe.removeOutput(output) }
+                probe.commitConfiguration()
+                self.diagnosticSession = nil;self.diagnosticCollector = nil
+                var result = collector.summary()
+                result.merge(costs) { _,new in new }
+                let failure = error ?? (result["bothDeliveredFrames"] as? Bool == true ? nil : "Both cameras did not deliver enough frames during the test.")
+                result["status"] = failure == nil ? "completed" : "failed"
+                if let failure { result["message"] = failure }
+                self.report.multiCameraCapabilities["lastProbe"] = result
+                self.report.multiCameraCapabilities["probeStatus"] = failure == nil ? "completed" : "failed"
+                for (device,format,minDuration,maxDuration) in originals {
+                    do { try device.lockForConfiguration();device.activeFormat = format;device.activeVideoMinFrameDuration = minDuration;device.activeVideoMaxFrameDuration = maxDuration;device.unlockForConfiguration() } catch { }
+                }
+                var restored = false
+                do { try self.configure(id:originalID,mode:originalMode);restored = true }
+                catch { self.report.error = "Original camera restore failed: \(error.localizedDescription)" }
+                if self.desiredRunning && restored { self.startSession() } else { self.emit() }
+                completion()
+            }
+            do {
+                probe.beginConfiguration()
+                do {
+                    for device in selected {
+                        guard let format = device.formats.first(where: {
+                            let d = CMVideoFormatDescriptionGetDimensions($0.formatDescription)
+                            return $0.isMultiCamSupported && d.width == 1280 && d.height == 720 && $0.videoSupportedFrameRateRanges.contains { $0.minFrameRate <= 15 && $0.maxFrameRate >= 15 }
+                        }) else { throw CameraError.message("Both cameras need a supported 720p/15 multi-camera format.") }
+                        try device.lockForConfiguration()
+                        device.activeFormat = format
+                        device.activeVideoMinFrameDuration = CMTime(value:1,timescale:15);device.activeVideoMaxFrameDuration = CMTime(value:1,timescale:15)
+                        device.videoZoomFactor = 1;device.automaticallyAdjustsVideoHDREnabled = false
+                        if format.isVideoHDRSupported { device.isVideoHDREnabled = false }
+                        device.unlockForConfiguration()
+                        let input = try AVCaptureDeviceInput(device:device), output = AVCaptureVideoDataOutput()
+                        guard probe.canAddInput(input) else { throw CameraError.message("Camera input unavailable for the simultaneous test.") }
+                        probe.addInputWithNoConnections(input)
+                        input.videoMinFrameDurationOverride = CMTime(value:1,timescale:15)
+                        guard probe.canAddOutput(output) else { throw CameraError.message("Camera output unavailable for the simultaneous test.") }
+                        probe.addOutputWithNoConnections(output)
+                        output.alwaysDiscardsLateVideoFrames = true
+                        let type = output.availableVideoPixelFormatTypes.contains(kCVPixelFormatType_420YpCbCr8BiPlanarFullRange) ? kCVPixelFormatType_420YpCbCr8BiPlanarFullRange : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+                        output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String:type]
+                        guard let port = input.ports.first(where:{$0.mediaType == .video}) else { throw CameraError.message("Physical camera video port unavailable.") }
+                        let connection = AVCaptureConnection(inputPorts:[port],output:output)
+                        guard probe.canAddConnection(connection) else { throw CameraError.message("Simultaneous video connection unavailable.") }
+                        probe.addConnection(connection)
+                        if connection.isVideoOrientationSupported { connection.videoOrientation = self.orientation }
+                        if connection.isVideoStabilizationSupported { connection.preferredVideoStabilizationMode = .off }
+                        collector.register(output,name:device.deviceType == .builtInUltraWideCamera ? "ultraWide" : "wide")
+                        output.setSampleBufferDelegate(collector,queue:collector.queue)
+                    }
+                    probe.commitConfiguration()
+                } catch { probe.commitConfiguration();throw error }
+                costs = ["hardwareCost":Double(probe.hardwareCost),"systemPressureCost":Double(probe.systemPressureCost),"requestedFPS":15,"requestedWidth":1280,"requestedHeight":720,"durationSeconds":2]
+                guard probe.hardwareCost <= 1 else { throw CameraError.message("The paired formats exceed this phone's multi-camera hardware budget.") }
+                probe.startRunning()
+                guard probe.isRunning else { throw CameraError.message("The multi-camera session did not start.") }
+                self.queue.asyncAfter(deadline:.now()+2) { finish() }
+            } catch { finish(error.localizedDescription) }
+        }
+    }
     func rotate(to orientation: AVCaptureVideoOrientation) {
         queue.async {
             self.orientation = orientation
@@ -204,5 +308,29 @@ final class CameraService: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     enum CameraError: LocalizedError {
         case message(String)
         var errorDescription: String? { if case .message(let text) = self { return text }; return nil }
+    }
+}
+
+/// Retains scalar diagnostics only; no full-resolution frames or audio.
+private final class MultiCameraDiagnosticCollector:NSObject,AVCaptureVideoDataOutputSampleBufferDelegate {
+    let queue = DispatchQueue(label:"rcvision.camera.dual-diagnostic",qos:.utility)
+    private let lock = NSLock()
+    private var names:[ObjectIdentifier:String] = [:]
+    private var samples:[String:(count:Int,first:Double,last:Double,width:Int,height:Int)] = [:]
+    func register(_ output:AVCaptureVideoDataOutput,name:String) { lock.lock();names[ObjectIdentifier(output)] = name;lock.unlock() }
+    func captureOutput(_ output:AVCaptureOutput,didOutput sampleBuffer:CMSampleBuffer,from connection:AVCaptureConnection) {
+        let time = CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds
+        guard time.isFinite,let image = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        lock.lock();defer { lock.unlock() }
+        guard let name = names[ObjectIdentifier(output)] else { return }
+        if var sample = samples[name] { sample.count += 1;sample.last = time;samples[name] = sample }
+        else { samples[name] = (1,time,time,CVPixelBufferGetWidth(image),CVPixelBufferGetHeight(image)) }
+    }
+    func summary() -> [String:Any] {
+        lock.lock();defer { lock.unlock() }
+        let streams = samples.mapValues { value -> [String:Any] in
+            ["frames":value.count,"firstCapturePTS":value.first,"lastCapturePTS":value.last,"measuredFPS":value.last > value.first ? Double(value.count-1)/(value.last-value.first) : 0,"width":value.width,"height":value.height]
+        }
+        return ["streams":streams,"bothDeliveredFrames":(samples["wide"]?.count ?? 0) >= 5 && (samples["ultraWide"]?.count ?? 0) >= 5,"fusionActive":false]
     }
 }

@@ -23,7 +23,7 @@ public struct RemoteControlCommand: Codable {
     public var isValid: Bool {
         switch action {
         case "capture", "recording", "dim", "streaming": return enabled != nil
-        case "restartCamera", "saveRecording", "deleteAllRecordings": return true
+        case "restartCamera", "saveRecording", "deleteAllRecordings", "probeMultiCamera": return true
         case "camera": return cameraID.map { !$0.isEmpty && $0.count<=256 } == true && [1280,1920,3840].contains(width ?? 0) && [720,1080,2160].contains(height ?? 0) && [15,30,60].contains(fps ?? 0)
         case "stream":
             guard let longEdge, let fps, let jpegQuality else { return false }
