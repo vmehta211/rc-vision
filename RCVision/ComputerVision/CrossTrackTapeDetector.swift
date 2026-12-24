@@ -52,8 +52,16 @@ struct CrossTrackTapeDetector {
         onDiagnostics?("Cross peaks: \(peaks.prefix(12))")
         var candidates: [Candidate] = []
         for peak in peaks {
-            let selected = points.filter { abs($0.x*cosine[peak.angle]+$0.y*sine[peak.angle]-Double(peak.rho)) <= 2.0 }
-            guard selected.count >= 8 else { continue }
+            let aligned = points.filter { abs($0.x*cosine[peak.angle]+$0.y*sine[peak.angle]-Double(peak.rho)) <= 2.0 }
+            // One Hough peak can contain unrelated, collinear marks across the image.
+            // Fit observed contiguous runs separately so their mean cannot land in the infield.
+            let ordered = aligned.sorted { -$0.x*sine[peak.angle]+$0.y*cosine[peak.angle] < -$1.x*sine[peak.angle]+$1.y*cosine[peak.angle] }
+            var groups:[[Pixel]] = []
+            for point in ordered {
+                if let last = groups.last?.last, abs(-(point.x-last.x)*sine[peak.angle]+(point.y-last.y)*cosine[peak.angle]) <= 8 { groups[groups.count-1].append(point) }
+                else { groups.append([point]) }
+            }
+            for selected in groups.filter({ $0.count >= 8 }).sorted(by:{ $0.count > $1.count }).prefix(4) {
             let mean = Pixel(x:selected.map(\.x).reduce(0,+)/Double(selected.count),y:selected.map(\.y).reduce(0,+)/Double(selected.count))
             var xx = 0.0, yy = 0.0, xy = 0.0
             for p in selected { let x = p.x-mean.x, y = p.y-mean.y; xx += x*x; yy += y*y; xy += x*y }
@@ -88,10 +96,11 @@ struct CrossTrackTapeDetector {
                 let support = Double(supported)/Double(max(1,count))
                 if support > 0.4 { onDiagnostics?(String(format:"Cross fit theta %d votes %d length %.1f support %.2f gap %d lane %.2f",peak.angle,peak.votes,length,support,longestGap,Double(validLane)/Double(max(1,count)))) }
                 guard support >= 0.82, longestGap <= 4, Double(validLane)/Double(max(1,count)) >= 0.95 else { continue }
-                let candidate = Candidate(line:line,support:support,votes:peak.votes)
+                let candidate = Candidate(line:line,support:support,votes:selected.count)
                 if best == nil || candidate.support > best!.support { best = candidate }
             } }
             if let best { candidates.append(best) }
+            }
         }
         let sorted = candidates.sorted { a,b in
             if abs(a.support-b.support) > 0.05 { return a.support > b.support }

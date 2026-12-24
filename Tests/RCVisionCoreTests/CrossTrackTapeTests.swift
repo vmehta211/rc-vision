@@ -37,6 +37,13 @@ final class CrossTrackTapeTests: XCTestCase {
         XCTAssertNil(detector.detect(blue:mask(lines:[(TrackPoint(x:0.16,y:0.5),TrackPoint(x:0.28,y:0.5))]),width:w,height:h,outer:outer,infield:inner))
         XCTAssertNil(detector.detect(blue:mask(lines:[(TrackPoint(x:0.05,y:0.5),TrackPoint(x:0.4,y:0.5))],gap:true),width:w,height:h,outer:outer,infield:inner))
     }
+    func testCollinearFloatingMarkDoesNotPullBridgeFitIntoInfield() throws {
+        let blue = mask(lines:[(TrackPoint(x:0.05,y:0.5),TrackPoint(x:0.4,y:0.5)),(TrackPoint(x:0.72,y:0.5),TrackPoint(x:0.9,y:0.5))])
+        let line = try XCTUnwrap(CrossTrackTapeDetector().detect(blue:blue,width:w,height:h,outer:outer,infield:inner))
+        XCTAssertLessThan(min(line.a.x,line.b.x),0.07)
+        XCTAssertGreaterThan(max(line.a.x,line.b.x),0.38)
+        XCTAssertLessThan(max(line.a.x,line.b.x),0.43)
+    }
     func testTwoCrossStripsRequireManualChoice() {
         let blue = mask(lines:[(TrackPoint(x:0.05,y:0.4),TrackPoint(x:0.4,y:0.4)),(TrackPoint(x:0.05,y:0.6),TrackPoint(x:0.4,y:0.6))])
         XCTAssertNil(CrossTrackTapeDetector().detect(blue:blue,width:w,height:h,outer:outer,infield:inner))

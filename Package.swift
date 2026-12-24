@@ -4,5 +4,6 @@ let package = Package(name: "RCVisionCore", platforms: [.macOS(.v13), .iOS(.v16)
     .target(name: "RCVisionCore", path: "RCVision", exclude: ["App", "Camera", "Streaming", "FramePipeline/TimestampedFrame.swift", "Recording/README.md", "ComputerVision/README.md", "Calibration", "Documentation", "Tests"], resources: [.copy("WebInterface")]),
     .executableTarget(name: "StreamFixture", dependencies: ["RCVisionCore"], path: "Tools/StreamFixture"),
     .executableTarget(name: "TrackingReplay", dependencies: ["RCVisionCore"], path: "Tools/TrackingReplay"),
+    .executableTarget(name: "TrackBenchmark", dependencies: ["RCVisionCore"], path: "Tools/TrackBenchmark", exclude:["README.md","compare.py"]),
     .testTarget(name: "RCVisionCoreTests", dependencies: ["RCVisionCore"], path: "Tests/RCVisionCoreTests")
 ])

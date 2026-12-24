@@ -26,8 +26,11 @@ public struct TapeScanSnapshot: Codable {
 public final class BlueTapeDetector {
     public var onDiagnostics: ((String) -> Void)?
     public var onMask: ((CVPixelBuffer, Int) -> Void)?
+    public enum EvidenceMode { case legacy, adaptive }
+    private let evidenceMode:EvidenceMode
     private let context: CIContext
-    public init() {
+    public init(evidenceMode:EvidenceMode = .adaptive) {
+        self.evidenceMode = evidenceMode
         if let device = MTLCreateSystemDefaultDevice() { context = CIContext(mtlDevice:device,options:[.cacheIntermediates:false]) }
         else { context = CIContext(options:[.cacheIntermediates:false]) }
     }
@@ -70,7 +73,6 @@ public final class BlueTapeDetector {
             return (185...265).contains(hue)
         }
         var blue = [UInt8](repeating:0,count:w*h), marker = [UInt8](repeating:0,count:w*h), strong = [UInt8](repeating:0,count:w*h)
-        var count = 0
         for y in 0..<h { for x in 0..<w {
             let i = y*rowBytes+x*4
             let b = Double(bytes[i])/255, g = Double(bytes[i+1])/255, r = Double(bytes[i+2])/255
@@ -84,8 +86,30 @@ public final class BlueTapeDetector {
             let orange = r > 0.35 && r > g*1.15 && cr > cg*1.30 && cg > cb*1.05
             if pink || orange { marker[y*w+x] = 1 }
         } }
+        guard evidenceMode == .adaptive else {
+            return try propose(weak:blue,strong:strong,marker:marker,w:w,h:h,sourceWidth:sourceWidth,sourceHeight:sourceHeight,timestamp:timestamp)
+        }
+        var winner:TapeProposal?,winnerQuality = -Double.infinity
+        let hypotheses = ribbonEvidence(bytes:bytes,rowBytes:rowBytes,w:w,h:h,localMean:{ x,y in (mean(redSum,x,y),mean(greenSum,x,y),mean(blueSum,x,y)) }) + [(weak:blue,strong:strong)]
+        for evidence in hypotheses {
+            guard let proposal = try? propose(weak:evidence.weak,strong:evidence.strong,marker:marker,w:w,h:h,sourceWidth:sourceWidth,sourceHeight:sourceHeight,timestamp:timestamp) else {continue}
+            var supported = 0,total = 0
+            let borders = [proposal.outer]+[proposal.infield].compactMap{$0}
+            for y in stride(from:0,to:h,by:3) {for x in stride(from:0,to:w,by:3) where evidence.weak[y*w+x] != 0 {
+                total += 1;let p=TrackPoint(x:Double(x)/Double(w),y:Double(y)/Double(h))
+                if borders.contains(where:{$0.edgeDistance(p)<0.025}) {supported += 1}
+            }}
+            let ps=proposal.outer.points,area=abs(ps.indices.reduce(0.0){sum,i in let a=ps[i],b=ps[(i+1)%ps.count];return sum+a.x*b.y-b.x*a.y})/2
+            let quality = area*Double(supported)/Double(max(1,total))*(proposal.infield == nil ? 0.5:1)
+            onDiagnostics?("Candidate quality \(quality), outline support \(supported)/\(total)")
+            if quality>winnerQuality {winner=proposal;winnerQuality=quality}
+        }
+        guard let winner else {throw TapeError.openOutline};return winner
+    }
+    private func propose(weak:[UInt8],strong:[UInt8],marker:[UInt8],w:Int,h:Int,sourceWidth:Int,sourceHeight:Int,timestamp:Double) throws -> TapeProposal {
+        var blue = weak
         blue = supportedBorderColor(weak:blue,strong:strong,w:w,h:h)
-        count = blue.reduce(0) { $0+Int($1) }
+        let count = blue.reduce(0) { $0+Int($1) }
         onDiagnostics?("Supported border pixels: \(count) / \(w*h)")
         guard Double(count)/Double(w*h) >= 0.002, Double(count)/Double(w*h) < 0.35 else { throw TapeError.noTape }
         // Cone ground-contact evidence complements visible border pixels; do not turn
@@ -120,7 +144,7 @@ public final class BlueTapeDetector {
             request.detectsDarkOnLight = false; request.contrastAdjustment = 1; request.maximumImageDimension = 640
             try VNImageRequestHandler(cvPixelBuffer:mask,orientation:.up).perform([request])
             guard let observation = request.results?.first else { continue }
-            var contours: [(polygon:TrackPolygon, area:Double, holeArea:Double, isHole:Bool)] = []
+            var contours: [(polygon:TrackPolygon, area:Double, holeArea:Double, secondHoleArea:Double, isHole:Bool)] = []
             func area(_ points: [TrackPoint]) -> Double {
                 guard points.count >= 3 else { return 0 }
                 return abs(points.indices.reduce(0.0) { s,i in let a = points[i], b = points[(i+1)%points.count]; return s+a.x*b.y-b.x*a.y })/2
@@ -138,7 +162,8 @@ public final class BlueTapeDetector {
                             for point in points where filtered.last.map({ hypot($0.x-point.x,$0.y-point.y)>=0.003 }) ?? true { filtered.append(point) }
                             let polygon = pruneSpurs(TrackPolygon(points:filtered))
                             if polygon.isValid {
-                                contours.append((polygon,area(polygon.points),contour.childContours.reduce(0.0) { $0+area(rawPoints($1)) },depth%2 == 1)); break
+                                let holes = contour.childContours.map { area(rawPoints($0)) }.sorted(by:>)
+                                contours.append((polygon,area(polygon.points),holes.reduce(0,+),holes.count > 1 ? holes[1] : 0,depth%2 == 1)); break
                             }
                         }
                     }
@@ -152,7 +177,7 @@ public final class BlueTapeDetector {
                 guard candidate.area >= 0.05 && candidate.area <= 0.94 else { return false }
                 let enclosedFraction = candidate.holeArea/candidate.area
                 if enclosedFraction >= 0.55 { return true }
-                guard enclosedFraction >= 0.35, let region = DetectionRegion(outer:candidate.polygon) else { return false }
+                guard enclosedFraction >= 0.35, candidate.secondHoleArea >= candidate.area*0.04, let region = DetectionRegion(outer:candidate.polygon) else { return false }
                 // Dilation thickens the near border much more than the far one. Test the
                 // enclosed free area against original pixels instead of the grown band.
                 let interior = region.mask(width:w,height:h)
@@ -178,6 +203,16 @@ public final class BlueTapeDetector {
                       candidate.isHole || candidate.holeArea/candidate.area > 0.55,
                       candidate.polygon.contains(center),
                       candidate.polygon.points.allSatisfy({ outer.polygon.contains($0) }) else { return false }
+                // A hole merging the driving lane with the infield can contain the
+                // center yet surround most of the real inner border. True infield
+                // interiors must not enclose a substantial second tape ribbon.
+                var enclosedBlue = 0,sampledBlue = 0
+                for y in stride(from:0,to:h,by:4) { for x in stride(from:0,to:w,by:4) where blue[y*w+x] != 0 {
+                    sampledBlue += 1
+                    let p = TrackPoint(x:Double(x)/Double(w),y:Double(y)/Double(h))
+                    if candidate.polygon.contains(p) && candidate.polygon.edgeDistance(p) > 0.008 { enclosedBlue += 1 }
+                } }
+                guard Double(enclosedBlue)/Double(max(1,sampledBlue)) < 0.10 else { return false }
                 var near = 0.0, perimeter = 0.0
                 let band = max(0.02,Double(radius*2+6)/Double(min(w,h)))
                 for i in candidate.polygon.points.indices {
@@ -198,11 +233,141 @@ public final class BlueTapeDetector {
         }
         if let best {
             var proposal = best.proposal
+            let radius = Double(proposal.repairedGapPixels)/2
+            let outer = offsetBorder(proposal.outer,pixels:radius,width:w,height:h)
+            let inner = proposal.infield.map { offsetBorder($0,pixels:-radius,width:w,height:h) }
+            if outer.isValid, inner.map({ p in p.isValid && p.points.allSatisfy { outer.contains($0) } }) ?? true {
+                proposal.outer = outer;proposal.infield = inner
+            }
+            if evidenceMode == .adaptive {
+                let outer = centerBorder(proposal.outer,evidence:blue,w:w,h:h)
+                let inner = proposal.infield.map { centerBorder($0,evidence:blue,w:w,h:h) }
+                if inner.map({p in p.points.allSatisfy{outer.contains($0)}}) ?? true {proposal.outer=outer;proposal.infield=inner}
+            }
             if let infield = proposal.infield { proposal.startFinish = CrossTrackTapeDetector(onDiagnostics:onDiagnostics).detect(blue:blue,width:w,height:h,outer:proposal.outer,infield:infield) }
             onDiagnostics?("Cross-strip: \(String(describing:proposal.startFinish))")
             return proposal
         }
         throw TapeError.openOutline
+    }
+    /// Paired-side contrast finds bounded-width ribbons in any hue, including white
+    /// and charcoal. A one-sided room edge is insufficient. Hue is selected from the
+    /// observed strong ribbons; there is no fixed blue requirement or saved-course input.
+    private func ribbonEvidence(bytes:UnsafeMutablePointer<UInt8>,rowBytes:Int,w:Int,h:Int,localMean:(Int,Int)->(Double,Double,Double)) -> [(weak:[UInt8],strong:[UInt8])] {
+        var weak = [UInt8](repeating:0,count:w*h),strong = weak,bins = weak,histogram = [Int](repeating:0,count:13)
+        func rgb(_ x:Int,_ y:Int) -> (Double,Double,Double) {
+            let i=y*rowBytes+x*4;return (Double(bytes[i+2])/255,Double(bytes[i+1])/255,Double(bytes[i])/255)
+        }
+        func difference(_ a:(Double,Double,Double),_ b:(Double,Double,Double)) -> Double {max(abs(a.0-b.0),abs(a.1-b.1),abs(a.2-b.2))}
+        func hueBin(_ c:(Double,Double,Double)) -> Int {
+            let high=max(c.0,c.1,c.2),low=min(c.0,c.1,c.2),d=high-low
+            guard high>0.03,d/max(0.001,high)>0.18 else{return 12}
+            var hue:Double
+            if high==c.0 {hue=(c.1-c.2)/d}
+            else if high==c.1 {hue=2+(c.2-c.0)/d}
+            else {hue=4+(c.0-c.1)/d}
+            if hue<0 {hue += 6};return min(11,Int(hue*2))
+        }
+        for y in 0..<h {for x in 0..<w {
+            let center=rgb(x,y);var strength=0.0
+            for radius in [3,6,10] {for (dx,dy) in [(1,0),(0,1),(1,1),(1,-1)] {
+                let ax=x-dx*radius,ay=y-dy*radius,bx=x+dx*radius,by=y+dy*radius
+                guard ax>=0,ax<w,bx>=0,bx<w,ay>=0,ay<h,by>=0,by<h else{continue}
+                let a=rgb(ax,ay),b=rgb(bx,by)
+                if difference(a,b)<0.14 {strength=max(strength,min(difference(center,a),difference(center,b)))}
+            }}
+            let background=localMean(x,y)
+            let relative=(center.0/max(0.08,background.0),center.1/max(0.08,background.1),center.2/max(0.08,background.2))
+            let relativeHigh=max(relative.0,relative.1,relative.2),relativeLow=min(relative.0,relative.1,relative.2)
+            let rawBin=hueBin(center),bin=rawBin==12 ? hueBin(relative):rawBin
+            let dark=(center.0+center.1+center.2)<(background.0+background.1+background.2)*0.96
+            let faded=bin != 12 && relativeHigh-relativeLow>0.20 && dark
+            if strength>=0.085 || faded {let i=y*w+x;weak[i]=1;bins[i]=UInt8(bin);if strength>=0.17 {strong[i]=1;histogram[bin]+=1}}
+        }}
+        var weights=histogram,choices:[Int]=[]
+        for _ in 0..<3 {
+            var chosen=0,bestWeight = -1
+            for bin in 0..<12 {let weight=weights[(bin+11)%12]+weights[bin]+weights[(bin+1)%12];if weight>bestWeight {chosen=bin;bestWeight=weight}}
+            let count=weights[(chosen+11)%12]+weights[chosen]+weights[(chosen+1)%12]
+            guard count>=24 else{break};choices.append(chosen)
+            for delta in -2...2 {weights[(chosen+delta+12)%12]=0}
+        }
+        if histogram[12]>=24 {choices.append(12)}
+        return choices.map { chosen in
+            var a=weak,b=strong
+            for i in a.indices where a[i] != 0 {
+                let delta=abs(Int(bins[i])-chosen)
+                if !(chosen==12 ? bins[i]==12 : bins[i] != 12 && min(delta,12-delta)<=1) {a[i]=0;b[i]=0}
+            }
+            onDiagnostics?("Ribbon family \(chosen), strong pixels \(b.reduce(0){$0+Int($1)})")
+            return (a,b)
+        }
+    }
+    /// Fit offsets to observed ribbon midpoints. Unsupported edges retain their old
+    /// position; no section is invented across an occlusion. All displacements are capped.
+    private func centerBorder(_ polygon:TrackPolygon,evidence:[UInt8],w:Int,h:Int) -> TrackPolygon {
+        let ps=polygon.points.map{TrackPoint(x:$0.x*Double(w),y:$0.y*Double(h))}
+        var normals:[TrackPoint]=[],offsets:[Double]=[]
+        for i in ps.indices {
+            let a=ps[i],b=ps[(i+1)%ps.count],length=hypot(b.x-a.x,b.y-a.y)
+            let n=TrackPoint(x:-(b.y-a.y)/length,y:(b.x-a.x)/length);normals.append(n)
+            var votes:[Double]=[]
+            for fraction in [0.15,0.325,0.5,0.675,0.85] {
+                let p=TrackPoint(x:a.x+(b.x-a.x)*fraction,y:a.y+(b.y-a.y)*fraction)
+                var runs:[(Int,Int)]=[],start:Int?
+                for step in -12...13 {
+                    let x=Int((p.x+n.x*Double(step)).rounded()),y=Int((p.y+n.y*Double(step)).rounded())
+                    let hit=step<=12 && x>=0 && x<w && y>=0 && y<h && evidence[y*w+x] != 0
+                    if hit && start==nil {start=step}
+                    if !hit,let first=start {runs.append((first,step-1));start=nil}
+                }
+                let centers=runs.filter{$0.1-$0.0<18}.map{Double($0.0+$0.1)/2}.filter{abs($0)<=8}
+                if let nearest=centers.min(by:{abs($0)<abs($1)}) {votes.append(nearest)}
+            }
+            votes.sort()
+            if votes.count>=3 {
+                let median=votes[votes.count/2],deviations=votes.map{abs($0-median)}.sorted()
+                offsets.append(deviations[deviations.count/2]<=2.5 ? median:0)
+            } else {offsets.append(0)}
+        }
+        var points:[TrackPoint]=[]
+        for i in ps.indices {
+            let j=(i+ps.count-1)%ps.count,a=normals[j],b=normals[i],det=a.x*b.y-a.y*b.x
+            var dx:Double,dy:Double
+            if abs(det)>0.15 {dx=(offsets[j]*b.y-a.y*offsets[i])/det;dy=(a.x*offsets[i]-offsets[j]*b.x)/det}
+            else {dx=(a.x*offsets[j]+b.x*offsets[i])/2;dy=(a.y*offsets[j]+b.y*offsets[i])/2}
+            if hypot(dx,dy)>10 {dx=0;dy=0}
+            points.append(TrackPoint(x:(ps[i].x+dx)/Double(w),y:(ps[i].y+dy)/Double(h)))
+        }
+        let result=TrackPolygon(points:points);return result.isValid ? result:polygon
+    }
+    /// Remove the known morphology padding after choosing a supported closed outline.
+    /// Work in pixels so portrait/landscape geometry has the same repair tolerance.
+    private func offsetBorder(_ polygon:TrackPolygon,pixels:Double,width w:Int,height h:Int) -> TrackPolygon {
+        guard let region = DetectionRegion(outer:polygon) else { return polygon }
+        let maskPixels = morphology(region.mask(width:w,height:h),w:w,h:h,radius:Int(abs(pixels)),dilate:pixels < 0)
+        var raw:CVPixelBuffer?
+        guard CVPixelBufferCreate(kCFAllocatorDefault,w,h,kCVPixelFormatType_OneComponent8,nil,&raw) == kCVReturnSuccess,let buffer = raw else { return polygon }
+        CVPixelBufferLockBaseAddress(buffer,[])
+        let base = CVPixelBufferGetBaseAddress(buffer)!.assumingMemoryBound(to:UInt8.self),stride = CVPixelBufferGetBytesPerRow(buffer)
+        for y in 0..<h { for x in 0..<w { base[y*stride+x] = maskPixels[y*w+x] == 0 ? 0 : 255 } }
+        CVPixelBufferUnlockBaseAddress(buffer,[])
+        let request = VNDetectContoursRequest();request.detectsDarkOnLight = false;request.contrastAdjustment = 1;request.maximumImageDimension = 640
+        guard (try? VNImageRequestHandler(cvPixelBuffer:buffer,orientation:.up).perform([request])) != nil,
+              let contours = request.results?.first?.topLevelContours else { return polygon }
+        var candidates:[TrackPolygon] = []
+        for contour in contours {
+            for epsilon in [0.002,0.003,0.0045,0.006,0.009,0.013,0.02] {
+                guard let simple = try? contour.polygonApproximation(epsilon:Float(epsilon)) else { continue }
+                var points = simple.normalizedPoints.map { TrackPoint(x:Double($0.x),y:1-Double($0.y)) }
+                if let first = points.first,let last = points.last,hypot(first.x-last.x,first.y-last.y) < 0.003 { points.removeLast() }
+                let result = TrackPolygon(points:points)
+                if result.isValid { candidates.append(result);break }
+            }
+        }
+        func area(_ p:TrackPolygon) -> Double { abs(p.points.indices.reduce(0.0) { sum,i in let a=p.points[i],b=p.points[(i+1)%p.points.count];return sum+a.x*b.y-b.x*a.y })/2 }
+        guard let result = candidates.max(by:{ area($0)<area($1) }), area(result) >= area(polygon)*0.85 else { return polygon }
+        return result
     }
     /// Hysteresis color segmentation: retain faded border pixels only when connected
     /// to strong border color. A neutral wall must not become a blue boundary merely
