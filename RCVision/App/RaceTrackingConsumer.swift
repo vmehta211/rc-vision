@@ -29,6 +29,7 @@ final class RaceTrackingConsumer: FrameConsumer {
         recorder?.log("audioCueRequested", timestamp:engine.snapshot.car?.timestamp, fields:["text":text,"voiceEnabled":engine.snapshot.lap.voiceEnabled])
         if engine.snapshot.lap.voiceEnabled { if lapResult { onLapAnnouncement(text) } else if priority { onPriorityAnnouncement(text) } else { onAnnouncement(text) } }
     }
+    var onSessionStarted: () -> Void = {}
     var onBuzzer: () -> Void = {}
     var onLapAnnouncement: (String) -> Void = { _ in }
     var onStartTone: () -> Void = {}
@@ -58,7 +59,7 @@ final class RaceTrackingConsumer: FrameConsumer {
             if !["voice","buzzer","testBuzzer"].contains(command.action) { pending = nil; processedFrame = nil; lastOfferedTimestamp = -.infinity }
             display.snapshot = engine.snapshot; lock.unlock()
             switch command.action {
-            case "start": announce("Session started. Move the car. First crossing begins practice.")
+            case "start": onSessionStarted(); announce("Session started. Move the car. First crossing begins practice.")
             case "stop": if wasActive { announce("Session stopped.") }
             case "testBuzzer": recorder?.log("buzzerTest"); onBuzzer()
             case "reset": if wasActive { announce("Session reset.") }
@@ -114,6 +115,7 @@ final class RaceTrackingConsumer: FrameConsumer {
                 lock.unlock()
                 do {
                     let time = frame.presentationTime.seconds
+                    recorder?.captureRaceEvents(frame.pixelBuffer,timestamp:time,snapshot:result.snapshot,event:result.event,boundary:result.boundaryEvent)
                     if previousTapeStatus != result.snapshot.tape.status {
                         if let data = try? JSONEncoder().encode(result.snapshot.tape), let fields = (try? JSONSerialization.jsonObject(with:data)) as? [String:Any] { recorder?.log("blueTapeDetection",timestamp:time,fields:fields) }
 

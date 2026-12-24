@@ -13,6 +13,7 @@ public struct LapRecord: Codable, Equatable {
 public struct LapSnapshot: Codable {
     public let line: FinishLine?
     public let completedLaps: Int
+    public let lastCrossingCapturePTS: Double?
     public let currentLapBoundaryCrossings: Int?
     public let practicing: Bool
     public let startPhase: String
@@ -253,7 +254,7 @@ public struct LapTimer {
         return .completed(record)
     }
     public func snapshot(at timestamp: Double) -> LapSnapshot {
-        LapSnapshot(line: line, completedLaps: completedLaps,currentLapBoundaryCrossings:boundaryMonitoring ? (startTimestamp != nil ? lapCrossings : practiceCrossings) : nil, practicing: practiceStarted && !practiceComplete, startPhase:startPhase,countdown:countdownStart == nil ? nil : countdownStep == 0 ? 3 : max(1,4-countdownStep),practiceComplete: practiceComplete, running: startTimestamp != nil,
+        LapSnapshot(line: line, completedLaps: completedLaps,lastCrossingCapturePTS:lastCrossingTime,currentLapBoundaryCrossings:boundaryMonitoring ? (startTimestamp != nil ? lapCrossings : practiceCrossings) : nil, practicing: practiceStarted && !practiceComplete, startPhase:startPhase,countdown:countdownStart == nil ? nil : countdownStep == 0 ? 3 : max(1,4-countdownStep),practiceComplete: practiceComplete, running: startTimestamp != nil,
                     elapsedSeconds: startTimestamp.map { max(0, timestamp - $0) } ?? 0,
                     lastLapSeconds: recentLaps.last?.seconds, bestLapSeconds: bestLapSeconds, recentLaps: recentLaps, voiceEnabled: voiceEnabled,
                     message: line == nil ? "Set the start/finish line" : startTimestamp == nil ? (startArmed ? "Go — cross the line to start timed lap 1" : countdownStart != nil ? "Countdown — hold still" : practiceStarted ? "Practice · stop before the line for the countdown" : "Cross the line to begin practice") : "Lap \(completedLaps + 1) running")

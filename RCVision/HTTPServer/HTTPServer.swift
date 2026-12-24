@@ -143,8 +143,9 @@ public final class HTTPServer {
             let size = try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0
             client.file = try FileHandle(forReadingFrom:url); client.remainingBytes = UInt64(size)
             client.sending = true; client.lastProgress = ProcessInfo.processInfo.systemUptime
-            let type = url.pathExtension == "mov" ? "video/quicktime" : "application/x-ndjson"
-            let header = Data("HTTP/1.1 200 OK\r\nContent-Type: \(type)\r\nContent-Disposition: attachment; filename=\"\(url.lastPathComponent)\"\r\nContent-Length: \(size)\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n".utf8)
+            let type = ["mov":"video/quicktime","jsonl":"application/x-ndjson","jpg":"image/jpeg","json":"application/json"][url.pathExtension] ?? "application/octet-stream"
+            let disposition = url.pathExtension == "jpg" ? "inline" : "attachment"
+            let header = Data("HTTP/1.1 200 OK\r\nContent-Type: \(type)\r\nContent-Disposition: \(disposition); filename=\"\(url.lastPathComponent)\"\r\nContent-Length: \(size)\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n".utf8)
             sendFilePart(header,id:id)
         } catch { reply(id,status:"500 Internal Server Error",text:"Recording unavailable") }
     }

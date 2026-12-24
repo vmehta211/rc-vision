@@ -70,6 +70,7 @@ final class AppModel: ObservableObject {
         distributor.add(encoder)
         let race = race
         encoder.frameProvider = { race.streamingFrame(for: $0) }
+        race.onSessionStarted = { [weak self] in DispatchQueue.main.async { self?.dimScreen = true } }
         race.onLapAnnouncement = { [weak self] text in DispatchQueue.main.async { self?.announcer.sayLap(text) } }
         race.onStartTone = { [weak self] in DispatchQueue.main.async { self?.announcer.goTone() } }
         race.onPriorityAnnouncement = { [weak self] text in DispatchQueue.main.async { self?.announcer.sayPriority(text) } }
@@ -263,7 +264,7 @@ final class AppModel: ObservableObject {
         case "deleteAllRecordings":
             recorder.deleteAllSaved { deleted,failed in reply(failed == 0,"Deleted \(deleted) saved recordings; \(failed) failed. Active recording is kept.") }; return
         case "deleteRecording":
-            recorder.deleteSegment(named:command.name!) { success in reply(success,success ? "Video and log deleted" : "Saved recording not found or could not be deleted") }; return
+            recorder.deleteSegment(named:command.name!) { success in reply(success,success ? "Saved files deleted" : "Saved recording not found or could not be deleted") }; return
         case "dim": dimScreen = command.enabled!
         case "audio":
             audioVolume = command.volume!; announcer.volume = Float(audioVolume)

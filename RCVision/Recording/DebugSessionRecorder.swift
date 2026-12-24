@@ -1,6 +1,7 @@
 import Foundation
 import AVFoundation
 import CoreImage
+import ImageIO
 
 /// Local, silent debug video plus capture-PTS JSONL. One active and one pending frame;
 /// hardware encoder backpressure drops frames, never blocks capture or tracking.
@@ -34,6 +35,7 @@ public final class DebugSessionRecorder {
     private var pending: (CVPixelBuffer, CMTime, Double)?
     private var events: [[String: Any]] = []
     private var dropped = 0
+    private var photoJobs = 0
     private var message = "Stopped"
     private var writer: AVAssetWriter?
     private var input: AVAssetWriterInput?
@@ -91,16 +93,74 @@ public final class DebugSessionRecorder {
     }
     private func removeFinalized(_ base:URL) -> Bool {
         guard base.lastPathComponent != currentID, regularFile(base.appendingPathExtension("complete")) else { return false }
-        for ext in ["mov","jsonl"] {
+        for ext in ["mov","jsonl","jpg","json"] {
             let file = base.appendingPathExtension(ext)
             if FileManager.default.fileExists(atPath:file.path) && !regularFile(file) { return false }
         }
         do {
             try FileManager.default.removeItem(at:base.appendingPathExtension("complete"))
-            for ext in ["mov","jsonl"] { let file = base.appendingPathExtension(ext); if FileManager.default.fileExists(atPath:file.path) { try FileManager.default.removeItem(at:file) } }
+            for ext in ["mov","jsonl","jpg","json"] { let file = base.appendingPathExtension(ext); if FileManager.default.fileExists(atPath:file.path) { try FileManager.default.removeItem(at:file) } }
             return true
         } catch { return false }
     }
+    /// Shared event selection for live camera and recorded replay.
+    public func captureRaceEvents(_ buffer:CVPixelBuffer,timestamp:Double,snapshot:RaceSnapshot,event:LapEvent?,boundary:BoundaryIncident?) {
+        if let boundary {
+            captureEventPhoto(buffer,photoPTS:timestamp,eventPTS:boundary.timestamp,kind:"boundary",snapshot:snapshot,fields:["incident":boundary.number,"lap":boundary.lapNumber.map { $0 as Any } ?? NSNull()])
+        }
+        switch event {
+        case .practiceStarted?: captureEventPhoto(buffer,photoPTS:timestamp,eventPTS:snapshot.lap.lastCrossingCapturePTS ?? timestamp,kind:"practiceStart",snapshot:snapshot)
+        case .started?: captureEventPhoto(buffer,photoPTS:timestamp,eventPTS:snapshot.lap.lastCrossingCapturePTS ?? timestamp,kind:"timedStart",snapshot:snapshot)
+        case .completed(let lap)?: captureEventPhoto(buffer,photoPTS:timestamp,eventPTS:lap.crossingTimestamp,kind:"lap",snapshot:snapshot,fields:["lap":lap.number,"seconds":lap.seconds])
+        default:break
+        }
+    }
+
+    /// Confirmation-frame evidence, independent of video arming. At most two original
+    /// buffers may await photo work; JPEG/geometry rendering never runs on tracking.
+    @discardableResult public func captureEventPhoto(_ buffer:CVPixelBuffer, photoPTS:Double,
+        eventPTS:Double, kind:String, snapshot:RaceSnapshot, fields:[String:Any] = [:]) -> Bool {
+        guard ["boundary","lap","timedStart","practiceStart"].contains(kind),
+              photoPTS.isFinite, eventPTS.isFinite, photoPTS >= eventPTS else { return false }
+        lock.lock()
+        guard photoJobs < 2 else { lock.unlock(); log("eventPhotoDropped",timestamp:eventPTS,fields:["kind":kind,"reason":"backpressure"]); return false }
+        photoJobs += 1; lock.unlock()
+        queue.async {
+            defer { self.lock.lock(); self.photoJobs -= 1; self.lock.unlock() }
+            autoreleasepool {
+                do {
+                    try FileManager.default.createDirectory(at:self.directory,withIntermediateDirectories:true)
+                    let free = try self.directory.resourceValues(forKeys:[.volumeAvailableCapacityKey]).volumeAvailableCapacity ?? 0
+                    let saved = (try? FileManager.default.contentsOfDirectory(at:self.directory,includingPropertiesForKeys:[.fileSizeKey])) ?? []
+                    let total = saved.reduce(Int64(0)) { $0 + Int64((try? $1.resourceValues(forKeys:[.fileSizeKey]).fileSize) ?? 0) }
+                    guard free > 512*1024*1024, total < 4_000_000_000 else { throw RecordingError.lowSpace }
+                    let image = CIImage(cvPixelBuffer:buffer)
+                    let scale = min(1,1280/max(image.extent.width,image.extent.height))
+                    let annotated = TrackingOverlay.draw(on:image.transformed(by:CGAffineTransform(scaleX:scale,y:scale)),box:snapshot.car?.box,line:snapshot.lap.line,boundary:snapshot.boundary)
+                    guard let color = CGColorSpace(name:CGColorSpace.sRGB),
+                          let jpeg = self.context.jpegRepresentation(of:annotated,colorSpace:color,options:[kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption:0.82]) else { throw RecordingError.encoder }
+                    let id = ISO8601DateFormatter().string(from:Date()).replacingOccurrences(of:":",with:"-")+"-"+UUID().uuidString.prefix(8)+"-"+kind
+                    let base = self.directory.appendingPathComponent(id)
+                    var metadata:[String:Any] = ["version":1,"kind":kind,"eventCapturePTS":eventPTS,"photoCapturePTS":photoPTS,"photoDelaySeconds":photoPTS-eventPTS,"frameRole":"confirmation","annotations":"Tracked box, saved boundaries and gate; raw recording is unchanged","fields":fields]
+                    metadata["snapshot"] = try JSONSerialization.jsonObject(with:JSONEncoder().encode(snapshot))
+                    do {
+                        try jpeg.write(to:base.appendingPathExtension("jpg"),options:.atomic)
+                        try JSONSerialization.data(withJSONObject:metadata,options:[.sortedKeys]).write(to:base.appendingPathExtension("json"),options:.atomic)
+                        try Data("photo".utf8).write(to:base.appendingPathExtension("complete"),options:.atomic)
+                    } catch {
+                        for ext in ["jpg","json","complete"] { try? FileManager.default.removeItem(at:base.appendingPathExtension(ext)) }
+                        throw error
+                    }
+                    self.log("eventPhotoSaved",timestamp:eventPTS,fields:["name":id+".jpg","kind":kind,"photoCapturePTS":photoPTS])
+                    // Independent bounded retention; never evict movies or active files.
+                    let photos = self.files().filter { $0.pathExtension == "jpg" }
+                    for old in photos.dropFirst(200) { _ = self.removeFinalized(old.deletingPathExtension()) }
+                } catch { self.log("eventPhotoFailed",timestamp:eventPTS,fields:["kind":kind,"error":error.localizedDescription]) }
+            }
+        }
+        return true
+    }
+
     public func saveSegment() {
         queue.async { self.flushEvents(); self.finish() }
     }
@@ -272,7 +332,7 @@ public final class DebugSessionRecorder {
     public func files() -> [URL] {
         let urls = (try? FileManager.default.contentsOfDirectory(at:directory,includingPropertiesForKeys:nil)) ?? []
         let complete = Set(urls.filter { $0.pathExtension == "complete" && regularFile($0) }.map { $0.deletingPathExtension().lastPathComponent })
-        return urls.filter { ["mov","jsonl"].contains($0.pathExtension) && regularFile($0) && complete.contains($0.deletingPathExtension().lastPathComponent) }.sorted { $0.lastPathComponent > $1.lastPathComponent }
+        return urls.filter { ["mov","jsonl","jpg","json"].contains($0.pathExtension) && regularFile($0) && complete.contains($0.deletingPathExtension().lastPathComponent) }.sorted { $0.lastPathComponent > $1.lastPathComponent }
     }
     public func file(named name: String) -> URL? { files().first { $0.lastPathComponent == name } }
     private enum RecordingError: LocalizedError {

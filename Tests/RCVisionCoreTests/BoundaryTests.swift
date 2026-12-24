@@ -2,6 +2,18 @@ import XCTest
 @testable import RCVisionCore
 
 final class BoundaryTests: XCTestCase {
+    func testCarCenterUncertaintySuppressesNearTapeJitterButCountsClearExcursion() {
+        var monitor=TrackBoundaryMonitor()
+        monitor.setOuter(TrackPolygon(points:[TrackPoint(x:0.1,y:0.1),TrackPoint(x:0.9,y:0.1),TrackPoint(x:0.9,y:0.9),TrackPoint(x:0.1,y:0.9)]))
+        let box=TrackBox(x:0.07,y:0.4,width:0.04,height:0.03)
+        for time in [0.0,0.1,0.2] {
+            XCTAssertNil(monitor.observe(TrackPoint(x:0.094,y:0.5),timestamp:time,phase:"timed",lapNumber:1,box:box))
+        }
+        XCTAssertNil(monitor.observe(TrackPoint(x:0.07,y:0.5),timestamp:0.3,phase:"timed",lapNumber:1,box:box))
+        XCTAssertNotNil(monitor.observe(TrackPoint(x:0.07,y:0.5),timestamp:0.5,phase:"timed",lapNumber:1,box:box))
+        XCTAssertEqual(monitor.snapshot.totalIncidents,1)
+    }
+
     func polygon(_ values: [(Double,Double)]) -> TrackPolygon { TrackPolygon(points:values.map { TrackPoint(x:$0.0,y:$0.1) }) }
     var outer: TrackPolygon { polygon([(0.1,0.1),(0.9,0.1),(0.9,0.9),(0.1,0.9)]) }
     var infield: TrackPolygon { polygon([(0.4,0.4),(0.6,0.4),(0.6,0.6),(0.4,0.6)]) }

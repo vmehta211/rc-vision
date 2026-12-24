@@ -105,14 +105,15 @@ public struct TrackBoundaryMonitor {
         reset(); self.total = total; self.recent = recent
     }
     public mutating func breakContinuity() { candidate = nil; previousTime = nil; outside = nil }
-    public mutating func observe(_ point: TrackPoint?, timestamp: Double, phase: String, lapNumber: Int?) -> BoundaryIncident? {
+    public mutating func observe(_ point: TrackPoint?, timestamp: Double, phase: String, lapNumber: Int?, box:TrackBox? = nil) -> BoundaryIncident? {
         guard let outer, let point, point.isValid, timestamp.isFinite else { breakContinuity(); return nil }
         if let previousTime, timestamp <= previousTime { return nil }
         if let previousTime, timestamp-previousTime > 0.3 { candidate = nil; outside = nil }
         previousTime = timestamp
         let polygons = [outer]+exclusions
         // Ignore a narrow uncertainty band rather than buzzing on box jitter at the tape.
-        guard !polygons.contains(where: { $0.edgeDistance(point) < 0.003 }) else { candidate = nil; return nil }
+        let uncertainty = box.map { max(0.003,min(0.012,min($0.width,$0.height)*0.25)) } ?? 0.003
+        guard !polygons.contains(where: { $0.edgeDistance(point) < uncertainty }) else { candidate = nil; return nil }
         let isOutside = !outer.contains(point) || exclusions.contains { $0.contains(point) }
         outside = isOutside
         if candidate?.outside != isOutside { candidate = (isOutside,timestamp,point,phase,lapNumber) }

@@ -84,8 +84,8 @@ if CommandLine.arguments.count == 4 && CommandLine.arguments[1] == "--observatio
 }
 
 // Real footage is supplied at runtime, never committed. JSON contains boxes and PTS, no media.
-guard CommandLine.arguments.count == 4 || (CommandLine.arguments.count == 6 && ["--drop", "--occlude"].contains(CommandLine.arguments[4])) else {
-    fputs("Usage: swift run TrackingReplay INPUT.mov CONFIG.json OUTPUT.json [--drop START:END | --occlude START:END]\n", stderr); exit(2)
+guard CommandLine.arguments.count == 4 || (CommandLine.arguments.count == 6 && ["--drop", "--occlude", "--event-photos"].contains(CommandLine.arguments[4])) else {
+    fputs("Usage: swift run TrackingReplay INPUT.mov CONFIG.json OUTPUT.json [--drop START:END | --occlude START:END | --event-photos DIR]\n", stderr); exit(2)
 }
 let asset = AVURLAsset(url: URL(fileURLWithPath: CommandLine.arguments[1]))
 let config = try JSONDecoder().decode([TrackingCommand].self, from: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2])))
@@ -96,11 +96,14 @@ output.alwaysCopiesSampleData = false
 reader.add(output)
 guard reader.startReading() else { throw reader.error! }
 let engine = RaceEngine()
-config.forEach { engine.apply($0) }
-engine.apply(TrackingCommand(action:"start"))
+for command in config {
+    guard engine.apply(command) else { throw NSError(domain:"TrackingReplay",code:2,userInfo:[NSLocalizedDescriptionKey:engine.lastCommandError ?? "Replay configuration rejected"]) }
+}
+guard engine.apply(TrackingCommand(action:"start")) else { throw NSError(domain:"TrackingReplay",code:2,userInfo:[NSLocalizedDescriptionKey:engine.lastCommandError ?? "Replay start rejected"]) }
 var frames: [RaceSnapshot] = []
 var events: [[String: Any]] = []
-let window = CommandLine.arguments.count == 6 ? CommandLine.arguments[5].split(separator: ":").compactMap { Double($0) } : []
+let photoRecorder = CommandLine.arguments.count == 6 && CommandLine.arguments[4] == "--event-photos" ? DebugSessionRecorder(directory:URL(fileURLWithPath:CommandLine.arguments[5])) : nil
+let window = CommandLine.arguments.count == 6 && photoRecorder == nil ? CommandLine.arguments[5].split(separator: ":").compactMap { Double($0) } : []
 let occlude = CommandLine.arguments.count == 6 && CommandLine.arguments[4] == "--occlude"
 var blankFrame: CVPixelBuffer?
 let start = ProcessInfo.processInfo.systemUptime
@@ -129,6 +132,7 @@ while let sample = output.copyNextSampleBuffer() {
         }
         let result = engine.process(input, timestamp: time)
         frames.append(result.snapshot)
+        photoRecorder?.captureRaceEvents(input,timestamp:time,snapshot:result.snapshot,event:result.event,boundary:result.boundaryEvent)
         if let incident = result.boundaryEvent, let fields = try? JSONSerialization.jsonObject(with:JSONEncoder().encode(incident)) {
             events.append(["event":"outOfBounds","incident":fields])
         }
@@ -146,8 +150,16 @@ while let sample = output.copyNextSampleBuffer() {
     }
 }
 if reader.status == .failed { throw reader.error! }
+if let photoRecorder {
+    await withCheckedContinuation { c in photoRecorder.stop { c.resume() } }
+    for url in photoRecorder.files() where url.pathExtension == "json" {
+        var metadata = try JSONSerialization.jsonObject(with:Data(contentsOf:url)) as! [String:Any]
+        metadata["source"] = "recordedReplay";metadata["timebase"] = "videoPTS; add original log videoTimeZeroCapturePTS for capture-clock epoch"
+        try JSONSerialization.data(withJSONObject:metadata,options:[.sortedKeys]).write(to:url,options:.atomic)
+    }
+}
 let snapshots = try JSONSerialization.jsonObject(with: JSONEncoder().encode(frames))
-let document: [String: Any] = ["frames": snapshots, "events": events, "processingSeconds": ProcessInfo.processInfo.systemUptime - start]
+let document: [String: Any] = ["timebase":"videoPTS; add original log videoTimeZeroCapturePTS for capture-clock epoch","frames": snapshots, "events": events, "processingSeconds": ProcessInfo.processInfo.systemUptime - start]
 try JSONSerialization.data(withJSONObject: document, options: [.sortedKeys]).write(to: URL(fileURLWithPath: CommandLine.arguments[3]))
 print("Processed \(frames.count) frames; \(engine.snapshot.lap.completedLaps) completed laps")
 print(String(data: try JSONSerialization.data(withJSONObject: events, options: .prettyPrinted), encoding: .utf8)!)

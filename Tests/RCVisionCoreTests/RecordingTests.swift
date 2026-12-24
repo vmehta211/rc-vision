@@ -3,6 +3,32 @@ import AVFoundation
 @testable import RCVisionCore
 
 final class RecordingTests: XCTestCase {
+    func testEventPhotoWorksWithVideoDisarmedPreservesClocksAndDeletesAsPair() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:folder) }
+        let recorder = DebugSessionRecorder(directory:folder)
+        var raw:CVPixelBuffer?;CVPixelBufferCreate(kCFAllocatorDefault,160,100,kCVPixelFormatType_32BGRA,nil,&raw)
+        let buffer=try XCTUnwrap(raw)
+        CVPixelBufferLockBaseAddress(buffer,[]);memset(CVPixelBufferGetBaseAddress(buffer),120,CVPixelBufferGetBytesPerRow(buffer)*100);CVPixelBufferUnlockBaseAddress(buffer,[])
+        XCTAssertFalse(recorder.captureEventPhoto(buffer,photoPTS:99,eventPTS:100,kind:"lap",snapshot:RaceEngine().snapshot))
+        XCTAssertTrue(recorder.captureEventPhoto(buffer,photoPTS:100.2,eventPTS:100,kind:"lap",snapshot:RaceEngine().snapshot,fields:["lap":2]))
+        XCTAssertTrue(recorder.captureEventPhoto(buffer,photoPTS:100.3,eventPTS:100.1,kind:"boundary",snapshot:RaceEngine().snapshot,fields:["incident":1]))
+        await withCheckedContinuation { c in recorder.stop { c.resume() } }
+        XCTAssertFalse(recorder.isRecording)
+        XCTAssertEqual(recorder.files().count,4)
+        let jpg=try XCTUnwrap(recorder.files().first { $0.lastPathComponent.hasSuffix("-lap.jpg") })
+        XCTAssertEqual(try Data(contentsOf:jpg).prefix(2),Data([0xff,0xd8]))
+        let json=try XCTUnwrap(recorder.files().first { $0.lastPathComponent.hasSuffix("-lap.json") })
+        let metadata=try JSONSerialization.jsonObject(with:Data(contentsOf:json)) as! [String:Any]
+        XCTAssertEqual(metadata["eventCapturePTS"] as? Double,100)
+        XCTAssertEqual(metadata["photoCapturePTS"] as? Double,100.2)
+        XCTAssertEqual(metadata["frameRole"] as? String,"confirmation")
+        let removed=await withCheckedContinuation { c in recorder.deleteSegment(named:jpg.lastPathComponent) { c.resume(returning:$0) } }
+        XCTAssertTrue(removed);XCTAssertEqual(recorder.files().count,2)
+        let deleted = await withCheckedContinuation { c in recorder.deleteAllSaved { c.resume(returning:($0,$1)) } }
+        XCTAssertEqual(deleted.0,1);XCTAssertEqual(deleted.1,0);XCTAssertTrue(recorder.files().isEmpty)
+    }
+
     func testBulkDeletionSnapshotsSavedSegmentsAndKeepsActiveAndUnrelatedFiles() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)

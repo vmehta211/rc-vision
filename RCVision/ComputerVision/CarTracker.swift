@@ -56,6 +56,26 @@ struct MotionContinuation {
     }
 }
 
+/// An independent motion-sized anchor prevents high-confidence, gradual Vision
+/// inflation from ratcheting the previous-frame scale check onto tape/floor.
+struct MotionScaleAnchor {
+    private var area:Double?
+    mutating func reset() { area = nil }
+    mutating func establish(_ box:TrackBox) { area = box.width*box.height }
+    func accepts(_ box:TrackBox) -> Bool {
+        guard let area else { return true }
+        return (0.2...3).contains(box.width*box.height/area)
+    }
+    mutating func support(_ box:TrackBox,candidates:[MotionCandidate]) {
+        let matches = candidates.filter {
+            let ratio = $0.box.width*$0.box.height/(box.width*box.height)
+            return (0.5...2).contains(ratio) && accepts($0.box) &&
+                hypot($0.box.center.x-box.center.x,$0.box.center.y-box.center.y) <= min(0.04,max(0.015,min(box.width,box.height)*0.7))
+        }
+        if matches.count == 1 { establish(matches[0].box) }
+    }
+}
+
 /// Motion acquisition + native Vision tracking for one moving car on a fixed camera.
 /// Call serially; all retained image history is bounded and downsampled.
 public final class CarTracker {
@@ -68,6 +88,7 @@ public final class CarTracker {
     private var state = "searching"
     private var lossReason:String?
     private var continuation = MotionContinuation()
+    private var scaleAnchor = MotionScaleAnchor()
     private var correction:MotionCandidate?
     private var correctionCount = 0
     private var automatic = true
@@ -107,7 +128,7 @@ public final class CarTracker {
     }
     public func stop() { startAutomatic(); automatic = false; state = "off" }
     private func clearTrack() {
-        request = nil; observation = nil; handler = VNSequenceRequestHandler(); continuation.reset()
+        request = nil; observation = nil; handler = VNSequenceRequestHandler(); continuation.reset(); scaleAnchor.reset()
         pendingCandidate = nil; confirmations = 0; correction = nil; correctionCount = 0; motionAnchor = nil; wasStationaryHold = false
     }
     private func loseTrack(_ reason:String) { clearTrack(); lossReason = reason; state = automatic ? "reacquiring" : "off" }
@@ -175,6 +196,7 @@ public final class CarTracker {
                 if confirmations >= 2 {
                     observation = VNDetectedObjectObservation(boundingBox: candidate.box.visionRect)
                     seed = nil
+                    scaleAnchor.establish(candidate.box)
                     appearance = candidate.darkness; pendingCandidate = nil; confirmations = 0; justAcquired = true
                     handler = VNSequenceRequestHandler(); request = nil
                 }
@@ -198,6 +220,7 @@ public final class CarTracker {
                 let ratio = proposedBox.width*proposedBox.height/(lastBox.width*lastBox.height)
                 if distance > 0.02+2*max(0,timestamp-lastSeenTime) || !(0.25...4).contains(ratio) { rejectedReason = "visionJumpOrScale" }
             }
+            if rejectedReason == nil, !justAcquired, let proposedBox, !scaleAnchor.accepts(proposedBox) { rejectedReason = "visionScaleDrift" }
             var tracked:VNDetectedObjectObservation
             var box:TrackBox
             var usedMotionRescue = false
@@ -232,7 +255,7 @@ public final class CarTracker {
                     if correctionCount >= 2 {
                         tracked = VNDetectedObjectObservation(boundingBox:candidate.box.visionRect); box = candidate.box
                         handler = VNSequenceRequestHandler(); request = nil; correction = nil; correctionCount = 0
-                        justAcquired = true; trackingSource = "motionCorrection"; continuation.reset()
+                        justAcquired = true; trackingSource = "motionCorrection"; continuation.reset(); scaleAnchor.establish(box)
                     }
                 } else { correction = nil; correctionCount = 0 }
             }
@@ -250,6 +273,8 @@ public final class CarTracker {
                 } else if !stationaryHold && timestamp-anchor.time > stationaryGraceSeconds { loseTrack("stationaryTimeout"); return result() }
             } else { motionAnchor = (box.center,timestamp) }
             guard stationaryHold || timestamp-lastMotionEvidence <= stationaryGraceSeconds else { loseTrack("motionTimeout"); return result() }
+            if usedMotionRescue { scaleAnchor.establish(box) }
+            else if performedDetection { scaleAnchor.support(box,candidates:candidates) }
             if !usedMotionRescue { continuation.observeVision(box:box,candidates:performedDetection ? candidates : nil,timestamp:timestamp,appearance:appearance ?? 0) }
             if !calibrated && !stationaryHold && !usedMotionRescue {
                 let area = box.width*box.height
