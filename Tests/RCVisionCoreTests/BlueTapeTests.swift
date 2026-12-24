@@ -3,7 +3,7 @@ import CoreVideo
 @testable import RCVisionCore
 
 final class BlueTapeTests: XCTestCase {
-    private func frame(tape: Bool = true, infield: Bool = true, gap: Bool = false, solidBlue: Bool = false, warm: Bool = false, shortGap: Bool = false, cone:Bool = false, coveredBorder:Bool = false, mediumGap:Bool = false, innerGap:Bool = false, paintRGB:(UInt8,UInt8,UInt8)? = nil) throws -> CVPixelBuffer {
+    private func frame(tape: Bool = true, infield: Bool = true, gap: Bool = false, solidBlue: Bool = false, warm: Bool = false, shortGap: Bool = false, cone:Bool = false, coveredBorder:Bool = false, mediumGap:Bool = false, innerGap:Bool = false, paintRGB:(UInt8,UInt8,UInt8)? = nil, markerRGB:(UInt8,UInt8,UInt8)? = nil, floorRGB:(UInt8,UInt8,UInt8)? = nil) throws -> CVPixelBuffer {
         var raw: CVPixelBuffer?
         XCTAssertEqual(CVPixelBufferCreate(kCFAllocatorDefault,320,240,kCVPixelFormatType_32BGRA,[kCVPixelBufferIOSurfacePropertiesKey:[:]] as CFDictionary,&raw),kCVReturnSuccess)
         let buffer = try XCTUnwrap(raw)
@@ -20,8 +20,9 @@ final class BlueTapeTests: XCTestCase {
             let blue = solidBlue || (tape && (outer || (inner && !interruptedInner) || join) && !missing)
             let i = y*stride+x*4
             let marker = cone && (20...34).contains(y) && abs(x-71) <= Int(Double(y-20)*0.8)+1
-            if marker { bytes[i] = 165;bytes[i+1] = 55;bytes[i+2] = 235;bytes[i+3] = 255;continue }
+            if marker { let rgb = markerRGB ?? (235,55,165);bytes[i] = rgb.2;bytes[i+1] = rgb.1;bytes[i+2] = rgb.0;bytes[i+3] = 255;continue }
             if blue,let rgb=paintRGB {bytes[i]=rgb.2;bytes[i+1]=rgb.1;bytes[i+2]=rgb.0;bytes[i+3]=255;continue}
+            if !blue,let rgb=floorRGB {bytes[i]=rgb.2;bytes[i+1]=rgb.1;bytes[i+2]=rgb.0;bytes[i+3]=255;continue}
             bytes[i] = blue ? (warm ? 70 : 190) : (warm ? 110 : 200); bytes[i+1] = blue ? (warm ? 75 : 80) : (warm ? 170 : 200); bytes[i+2] = blue ? (warm ? 40 : 30) : (warm ? 210 : 200); bytes[i+3] = 255
         } }
         return buffer
@@ -57,6 +58,18 @@ final class BlueTapeTests: XCTestCase {
         XCTAssertNotNil(result.infield)
         XCTAssertThrowsError(try TrackLayoutDetector().detect(frame(coveredBorder:true),timestamp:5),"An unsupported gap must not be invented")
         XCTAssertThrowsError(try TrackLayoutDetector().detect(frame(tape:false,cone:true),timestamp:6),"An isolated cone is not a track")
+    }
+    func testFadedConeBaseClosesBorderWithoutInventingUnobservedGap() throws {
+        let floor:(UInt8,UInt8,UInt8) = (185,170,150)
+        let pale:(UInt8,UInt8,UInt8) = (205,170,175)
+        XCTAssertThrowsError(try TrackLayoutDetector(evidenceMode:.legacy).detect(frame(cone:true,markerRGB:pale,floorRGB:floor),timestamp:6),"The saturated marker evidence misses this faded face")
+        let result = try TrackLayoutDetector().detect(frame(cone:true,markerRGB:pale,floorRGB:floor),timestamp:6)
+        XCTAssertTrue(result.outer.isValid)
+        XCTAssertGreaterThan(result.markerComponents ?? 0,0)
+        XCTAssertNotNil(result.infield)
+        XCTAssertTrue(result.outer.contains(TrackPoint(x:0.22,y:0.2)))
+        XCTAssertThrowsError(try TrackLayoutDetector().detect(frame(coveredBorder:true,floorRGB:floor),timestamp:7))
+        XCTAssertThrowsError(try TrackLayoutDetector().detect(frame(tape:false,cone:true,markerRGB:pale,floorRGB:floor),timestamp:8))
     }
     func testRepairPaddingDoesNotMoveTheVisibleTrackBorders() throws {
         let result = try TrackLayoutDetector().detect(frame(mediumGap:true),timestamp:7)

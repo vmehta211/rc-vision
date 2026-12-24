@@ -73,6 +73,7 @@ public final class BlueTapeDetector {
             return (185...265).contains(hue)
         }
         var blue = [UInt8](repeating:0,count:w*h), marker = [UInt8](repeating:0,count:w*h), strong = [UInt8](repeating:0,count:w*h)
+        var fadedMarkers = marker
         for y in 0..<h { for x in 0..<w {
             let i = y*rowBytes+x*4
             let b = Double(bytes[i])/255, g = Double(bytes[i+1])/255, r = Double(bytes[i+2])/255
@@ -84,27 +85,39 @@ public final class BlueTapeDetector {
             if rawBlue || (corrected && b > r*1.05 && (high-low)/max(0.001,high) >= 0.20) { strong[y*w+x] = 1 }
             let pink = r > 0.30 && r > g*1.10 && cr > cg*1.20 && cb > cg*1.10
             let orange = r > 0.35 && r > g*1.15 && cr > cg*1.30 && cg > cb*1.05
+            // Faded cone faces can retain a small magenta contrast against the local
+            // floor without meeting the saturated-pink test. Geometry still requires
+            // supported ground-contact components; brightness alone admits room edges.
+            let paleMarker = r > 0.45 && r > g*1.08 && cr > cg*1.08 && cb > cg*1.08
             if pink || orange { marker[y*w+x] = 1 }
+            if pink || orange || paleMarker { fadedMarkers[y*w+x] = 1 }
         } }
         guard evidenceMode == .adaptive else {
             return try propose(weak:blue,strong:strong,marker:marker,w:w,h:h,sourceWidth:sourceWidth,sourceHeight:sourceHeight,timestamp:timestamp)
         }
-        var winner:TapeProposal?,winnerQuality = -Double.infinity
         let hypotheses = ribbonEvidence(bytes:bytes,rowBytes:rowBytes,w:w,h:h,localMean:{ x,y in (mean(redSum,x,y),mean(greenSum,x,y),mean(blueSum,x,y)) }) + [(weak:blue,strong:strong)]
-        for evidence in hypotheses {
-            guard let proposal = try? propose(weak:evidence.weak,strong:evidence.strong,marker:marker,w:w,h:h,sourceWidth:sourceWidth,sourceHeight:sourceHeight,timestamp:timestamp) else {continue}
-            var supported = 0,total = 0
-            let borders = [proposal.outer]+[proposal.infield].compactMap{$0}
-            for y in stride(from:0,to:h,by:3) {for x in stride(from:0,to:w,by:3) where evidence.weak[y*w+x] != 0 {
-                total += 1;let p=TrackPoint(x:Double(x)/Double(w),y:Double(y)/Double(h))
-                if borders.contains(where:{$0.edgeDistance(p)<0.025}) {supported += 1}
-            }}
-            let ps=proposal.outer.points,area=abs(ps.indices.reduce(0.0){sum,i in let a=ps[i],b=ps[(i+1)%ps.count];return sum+a.x*b.y-b.x*a.y})/2
-            let quality = area*Double(supported)/Double(max(1,total))*(proposal.infield == nil ? 0.5:1)
-            onDiagnostics?("Candidate quality \(quality), outline support \(supported)/\(total)")
-            if quality>winnerQuality {winner=proposal;winnerQuality=quality}
+        // Expand marker evidence only when the original hypotheses cannot close a
+        // course. Combining weak markers unconditionally can merge the lane into an
+        // infield under warm lamps. Preserve successful conservative proposals.
+        for (pass,markers) in [marker,fadedMarkers].enumerated() {
+            if pass == 1 { onDiagnostics?("Retrying with locally faded marker evidence") }
+            var winner:TapeProposal?,winnerQuality = -Double.infinity
+            for evidence in hypotheses {
+                guard let proposal = try? propose(weak:evidence.weak,strong:evidence.strong,marker:markers,w:w,h:h,sourceWidth:sourceWidth,sourceHeight:sourceHeight,timestamp:timestamp) else {continue}
+                var supported = 0,total = 0
+                let borders = [proposal.outer]+[proposal.infield].compactMap{$0}
+                for y in stride(from:0,to:h,by:3) {for x in stride(from:0,to:w,by:3) where evidence.weak[y*w+x] != 0 {
+                    total += 1;let p=TrackPoint(x:Double(x)/Double(w),y:Double(y)/Double(h))
+                    if borders.contains(where:{$0.edgeDistance(p)<0.025}) {supported += 1}
+                }}
+                let ps=proposal.outer.points,area=abs(ps.indices.reduce(0.0){sum,i in let a=ps[i],b=ps[(i+1)%ps.count];return sum+a.x*b.y-b.x*a.y})/2
+                let quality = area*Double(supported)/Double(max(1,total))*(proposal.infield == nil ? 0.5:1)
+                onDiagnostics?("Candidate quality \(quality), outline support \(supported)/\(total)")
+                if quality>winnerQuality {winner=proposal;winnerQuality=quality}
+            }
+            if let winner {return winner}
         }
-        guard let winner else {throw TapeError.openOutline};return winner
+        throw TapeError.openOutline
     }
     private func propose(weak:[UInt8],strong:[UInt8],marker:[UInt8],w:Int,h:Int,sourceWidth:Int,sourceHeight:Int,timestamp:Double) throws -> TapeProposal {
         var blue = weak
