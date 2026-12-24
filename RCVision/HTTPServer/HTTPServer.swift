@@ -30,6 +30,7 @@ public final class HTTPServer {
     public var settingsProvider: () -> [String: Any] = { [:] }
     public var recordingsProvider: () -> [String: Any] = { [:] }
     public var recordingFileProvider: (String) -> URL? = { _ in nil }
+    public var benchmarkProvider: () -> [String:Any] = {[:]}
     public var trackingProvider: () -> [String: Any] = { [:] }
     public var trackingCommandHandler: ((TrackingCommand, @escaping (Bool,String) -> Void) -> Void)?
     public var controlHandler: ((RemoteControlCommand, @escaping (Bool,String) -> Void) -> Void)?
@@ -129,6 +130,7 @@ public final class HTTPServer {
         case "/snapshot":
             guard let latest else { reply(id, status: "503 Service Unavailable", text: "Waiting for camera"); return }
             sendResponse(id, type: "image/jpeg", body: latest.jpeg)
+        case "/api/benchmark": json(id,object:benchmarkProvider())
         case "/api/recordings": json(id,object:recordingsProvider())
         case "/api/status": json(id, object: statusProvider().merging(["metrics": metrics.snapshot()]) { _, new in new })
         case "/api/health": json(id, object: ["ok": true, "milestone": "M1/M2"])

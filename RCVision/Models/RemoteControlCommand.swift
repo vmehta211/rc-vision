@@ -19,6 +19,8 @@ public struct RemoteControlCommand: Codable {
     public var volume: Double?
     public var alertVolume: Double?
     public var name: String?
+    public var backend:String?
+    public var cycles:Int?
     public init(action: String) { self.action = action }
     public var isValid: Bool {
         switch action {
@@ -31,6 +33,8 @@ public struct RemoteControlCommand: Codable {
         case "exposure": return exposureBias.map { $0.isFinite && (-8...8).contains($0) } == true && exposureLocked != nil && focusLocked != nil && whiteBalanceLocked != nil && stabilization != nil
         case "orientation": return ["automatic","portrait","portraitUpsideDown","landscapeLeft","landscapeRight"].contains(orientation ?? "")
         case "audio": return volume.map { $0.isFinite && (0...1).contains($0) } == true && (alertVolume == nil || alertVolume!.isFinite && (0...1).contains(alertVolume!))
+        case "cancelReplayBenchmark": return true
+        case "replayBenchmark": return ["vision","nanoTrack"].contains(backend ?? "") && (1...3).contains(cycles ?? 0) && name.map { $0.hasSuffix(".mov") && $0.count<=128 && $0.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "-_.".contains($0)) } } == true
         case "deleteRecording": return name.map { !$0.isEmpty && $0.count<=128 && $0.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "-_.".contains($0)) } } == true
         default: return false
         }

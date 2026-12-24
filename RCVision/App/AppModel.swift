@@ -7,6 +7,8 @@ import RCVisionCore
 @MainActor
 final class AppModel: ObservableObject {
     private var cameraCheckRunning = false
+    private let benchmarkOnly=ProcessInfo.processInfo.arguments.contains("--rcvision-benchmark-only")
+    private let replayBenchmark=ReplayBenchmark()
     @Published private(set) var cameraReport = CameraReport()
     @Published private(set) var metrics: [String: Double] = [:]
     @Published private(set) var serverMessage = "Stopped"
@@ -52,9 +54,10 @@ final class AppModel: ObservableObject {
     private var serverStarted = false
 
     init() {
+        if benchmarkOnly {captureEnabled=false;streamingEnabled=false;recordingEnabled=false;dimScreen=true}
         let distributor = FrameDistributor()
         recorder = DebugSessionRecorder(directory:FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0].appendingPathComponent("DebugSessions",isDirectory:true))
-        race = RaceTrackingConsumer(metrics: statistics)
+        race = RaceTrackingConsumer(metrics: statistics,prepareModels:!benchmarkOnly)
         encoder = JPEGStreamEncoder(metrics: statistics)
         camera = CameraService(distributor: distributor, metrics: statistics)
         server = HTTPServer(metrics: statistics)
@@ -83,8 +86,11 @@ final class AppModel: ObservableObject {
         server.recordingsProvider = { ["status":recorder.status,"files":recorder.files().map { ["name":$0.lastPathComponent,"url":"/recordings/"+$0.lastPathComponent] }] }
         server.recordingFileProvider = { recorder.file(named:$0) }
         server.trackingProvider = { race.json() }
+        let benchmark = replayBenchmark
+        server.benchmarkProvider = {benchmark.snapshot()}
         server.trackingCommandHandler = { [weak self] command,reply in DispatchQueue.main.async {
             guard let self else { reply(false,"App unavailable"); return }
+            if self.benchmarkOnly || self.replayBenchmark.isRunning {reply(false,"Isolated replay mode. Relaunch normally to race.");return}
             if self.cameraCheckRunning { reply(false,"Wait for the camera capability check to finish.");return }
             if ["start","detectTape","detectTrack"].contains(command.action) && (!self.captureEnabled || !self.cameraReport.running) { reply(false,"Resume the camera in Device before starting or detecting the track."); return }
             self.race.command(command,completion:reply)
@@ -126,6 +132,7 @@ final class AppModel: ObservableObject {
             UIApplication.shared.isIdleTimerDisabled = true
             if streamingEnabled { encoder.configure(appliedStream); encoder.start(); updateNetwork() }
         } else {
+            replayBenchmark.cancel()
             race.command(TrackingCommand(action: "stop")); announcer.stop()
             recordingBackgroundTask = UIApplication.shared.beginBackgroundTask(withName:"Save RC debug recording") { [weak self] in self?.endRecordingBackgroundTask() }
             recorder.stop { [weak self] in DispatchQueue.main.async { self?.endRecordingBackgroundTask() } }
@@ -201,6 +208,12 @@ final class AppModel: ObservableObject {
         batteryLabel = battery >= 0 ? "\(Int(battery * 100))%\(charging ? " · Charging" : "")" : "Unavailable"
         let selected = cameraReport.cameras.first { $0.id == cameraReport.selectedID }
         var status: [String: Any] = ["cameraRunning": cameraReport.running, "cameraError": cameraReport.error, "cameraDescription": "\(selected?.name ?? "No camera") · \(cameraReport.mode.label)", "thermalState": thermalState, "charging": charging, "url": url, "server": serverMessage]
+        status["benchmarkMode"]=benchmarkOnly
+        status["batteryState"]=UIDevice.current.batteryState.rawValue
+        status["screenBrightness"]=Double(UIScreen.main.brightness)
+        status["lowPowerMode"]=ProcessInfo.processInfo.isLowPowerModeEnabled
+        status["systemVersion"]=UIDevice.current.systemVersion
+        status["deviceModel"]=DeviceDiagnostics.hardwareIdentifier
         if battery >= 0 { status["batteryPercent"] = Double(battery * 100) }
         recorder.log("diagnostics", fields:["metrics":metrics,"thermal":thermalState,"battery":batteryLabel,"cameraRunning":cameraReport.running,"cameraError":cameraReport.error])
         status["recording"] = recorder.status
@@ -222,7 +235,29 @@ final class AppModel: ObservableObject {
         guard command.isValid, active else { reply(false,"Keep RC Vision open on the iPhone."); return }
         func reject(_ message:String) { recorder.log("deviceCommandRejected",fields:["action":command.action,"message":message]); reply(false,message) }
         if cameraCheckRunning && ["camera","capture","restartCamera","orientation","exposure","probeMultiCamera"].contains(command.action) { reject("Wait for the camera capability check to finish.");return }
+        if replayBenchmark.isRunning && command.action != "cancelReplayBenchmark" {reject("Wait for replay benchmark or cancel it first.");return}
+        if benchmarkOnly && !["replayBenchmark","cancelReplayBenchmark"].contains(command.action) {reject("Isolated replay mode. Relaunch normally to change live settings.");return}
         switch command.action {
+        case "cancelReplayBenchmark": replayBenchmark.cancel();reply(true,"Cancellation requested");return
+        case "replayBenchmark":
+            guard benchmarkOnly,!race.viewState().snapshot.session.active,!cameraReport.running,!recordingEnabled,!streamingEnabled else {reject("Replay tests require the stopped isolated launch mode.");return}
+            guard let name=command.name,let video=recorder.file(named:name),let log=recorder.file(named:video.deletingPathExtension().lastPathComponent+".jsonl"),let backend=TrackingBackend(rawValue:command.backend!) else {reject("Finalized video/log pair not found.");return}
+            let store=store
+            let accepted=replayBenchmark.start(video:video,log:log,backend:backend,cycles:command.cycles!,environment:{
+                let status=store.readStatus();let keys=["batteryPercent","charging","batteryState","screenBrightness","lowPowerMode","thermalState","systemVersion","deviceModel"]
+                return status.filter{keys.contains($0.key)}
+            },completion:{ report in
+                let directory=FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0].appendingPathComponent("TrackerBenchmarks",isDirectory:true)
+                try? FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
+                let name="Replay-"+ISO8601DateFormatter().string(from:Date()).replacingOccurrences(of:":",with:"-")+"-"+UUID().uuidString+".json"
+                if let data=try? JSONSerialization.data(withJSONObject:report,options:[.sortedKeys]) {try? data.write(to:directory.appendingPathComponent(name),options:.atomic)}
+                let files=((try? FileManager.default.contentsOfDirectory(at:directory,includingPropertiesForKeys:[.isRegularFileKey,.isSymbolicLinkKey])) ?? []).filter { url in
+                    guard url.lastPathComponent.hasPrefix("Replay-"),url.pathExtension=="json",let info=try? url.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey]) else {return false}
+                    return info.isRegularFile==true && info.isSymbolicLink != true
+                }.sorted{$0.lastPathComponent>$1.lastPathComponent}
+                for url in files.dropFirst(12) {try? FileManager.default.removeItem(at:url)}
+            })
+            reply(accepted,accepted ? "Isolated replay comparison started":"Replay comparison already running");return
         case "probeMultiCamera":
             guard !race.viewState().snapshot.session.active else { reject("Stop the session before testing both cameras.");return }
             guard cameraReport.multiCameraCapabilities["rearWideUltraWideSupported"] as? Bool == true else { reject("This phone does not report a supported wide/ultra-wide pair.");return }

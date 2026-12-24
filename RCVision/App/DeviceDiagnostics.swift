@@ -3,6 +3,11 @@ import UIKit
 import Darwin
 
 struct DeviceDiagnostics {
+    static var hardwareIdentifier:String {
+        var value=utsname();uname(&value)
+        let count=MemoryLayout.size(ofValue:value.machine)
+        return withUnsafePointer(to:&value.machine) { $0.withMemoryRebound(to:CChar.self,capacity:count){String(cString:$0)} }
+    }
     private var lastCPU = 0.0
     private var lastTime = ProcessInfo.processInfo.systemUptime
     mutating func sample() -> (memoryMB: Double?, cpuPercent: Double?) {
