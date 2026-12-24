@@ -37,7 +37,7 @@ struct TapeCalibrationControls: View {
         TimelineView(.periodic(from:.now,by:0.2)) { _ in
             let tape = race.viewState().snapshot.tape
             VStack(alignment:.leading,spacing:8) {
-                Button("Detect blue tape") { race.command(TrackingCommand(action:"detectTape")) }.buttonStyle(.bordered).disabled(!cameraRunning || tape.status == "scanning" || race.viewState().snapshot.session.active)
+                Button("Detect track") { race.command(TrackingCommand(action:"detectTrack")) }.buttonStyle(.bordered).disabled(!cameraRunning || tape.status == "scanning" || race.viewState().snapshot.session.active)
                 Text(tape.message).font(.caption).foregroundStyle(tape.status == "failed" ? .orange : .secondary)
                 if tape.proposal != nil {
                     HStack {
@@ -50,7 +50,7 @@ struct TapeCalibrationControls: View {
                         Button("Edit detected start/finish",action:editLine)
                     }.font(.caption)
                 }
-                Text("One-time setup from blue tape. The strip connecting the outer and inner borders is the start/finish. Review cyan boundaries and the pink gate before applying. Applying a gate resets laps to practice. Ambiguous strips can be selected manually.").font(.caption).foregroundStyle(.secondary)
+                Text("One-time setup from visible borders and cone markers. The strip connecting the outer and inner borders is the start/finish. Review cyan boundaries and the pink gate before applying. Applying a gate resets laps to practice. Ambiguous strips can be selected manually.").font(.caption).foregroundStyle(.secondary)
             }
         }
     }

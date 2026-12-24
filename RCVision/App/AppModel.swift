@@ -85,7 +85,7 @@ final class AppModel: ObservableObject {
         server.trackingCommandHandler = { [weak self] command,reply in DispatchQueue.main.async {
             guard let self else { reply(false,"App unavailable"); return }
             if self.cameraCheckRunning { reply(false,"Wait for the camera capability check to finish.");return }
-            if ["start","detectTape"].contains(command.action) && (!self.captureEnabled || !self.cameraReport.running) { reply(false,"Resume the camera in Device before starting or detecting tape."); return }
+            if ["start","detectTape","detectTrack"].contains(command.action) && (!self.captureEnabled || !self.cameraReport.running) { reply(false,"Resume the camera in Device before starting or detecting the track."); return }
             self.race.command(command,completion:reply)
         } }
         server.controlHandler = { [weak self] command,reply in DispatchQueue.main.async {

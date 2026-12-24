@@ -3,7 +3,7 @@ import CoreVideo
 @testable import RCVisionCore
 
 final class BlueTapeTests: XCTestCase {
-    private func frame(tape: Bool = true, infield: Bool = true, gap: Bool = false, solidBlue: Bool = false, warm: Bool = false, shortGap: Bool = false) throws -> CVPixelBuffer {
+    private func frame(tape: Bool = true, infield: Bool = true, gap: Bool = false, solidBlue: Bool = false, warm: Bool = false, shortGap: Bool = false, cone:Bool = false, coveredBorder:Bool = false) throws -> CVPixelBuffer {
         var raw: CVPixelBuffer?
         XCTAssertEqual(CVPixelBufferCreate(kCFAllocatorDefault,320,240,kCVPixelFormatType_32BGRA,[kCVPixelBufferIOSurfacePropertiesKey:[:]] as CFDictionary,&raw),kCVReturnSuccess)
         let buffer = try XCTUnwrap(raw)
@@ -14,9 +14,12 @@ final class BlueTapeTests: XCTestCase {
             let outer = (20...300).contains(x) && (30...220).contains(y) && (x<=24 || x>=296 || y<=34 || y>=216)
             let inner = infield && (110...210).contains(x) && (90...170).contains(y) && (x<=114 || x>=206 || y<=94 || y>=166)
             let join = infield && (20...110).contains(x) && (120...124).contains(y)
-            let missing = (gap && x<30 && (90...145).contains(y)) || (shortGap && x<30 && (105...108).contains(y))
+            let covered = (cone || coveredBorder) && (60...82).contains(x) && y<40
+            let missing = covered || (gap && x<30 && (90...145).contains(y)) || (shortGap && x<30 && (105...108).contains(y))
             let blue = solidBlue || (tape && (outer || inner || join) && !missing)
             let i = y*stride+x*4
+            let marker = cone && (20...34).contains(y) && abs(x-71) <= Int(Double(y-20)*0.8)+1
+            if marker { bytes[i] = 165;bytes[i+1] = 55;bytes[i+2] = 235;bytes[i+3] = 255;continue }
             bytes[i] = blue ? (warm ? 70 : 190) : (warm ? 110 : 200); bytes[i+1] = blue ? (warm ? 75 : 80) : (warm ? 170 : 200); bytes[i+2] = blue ? (warm ? 40 : 30) : (warm ? 210 : 200); bytes[i+3] = 255
         } }
         return buffer
@@ -45,9 +48,17 @@ final class BlueTapeTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(result.infield).contains(TrackPoint(x:0.5,y:0.5)))
         XCTAssertFalse(try XCTUnwrap(result.infield).contains(TrackPoint(x:0.2,y:0.5)))
     }
+    func testTrackLayoutUsesObservedConeBaseAcrossCoveredBorder() throws {
+        let result = try TrackLayoutDetector().detect(frame(cone:true),timestamp:4)
+        XCTAssertTrue(result.outer.isValid);XCTAssertGreaterThan(result.markerComponents ?? 0,0)
+        XCTAssertTrue(result.outer.contains(TrackPoint(x:0.15,y:0.2)))
+        XCTAssertNotNil(result.infield)
+        XCTAssertThrowsError(try TrackLayoutDetector().detect(frame(coveredBorder:true),timestamp:5),"An unsupported gap must not be invented")
+        XCTAssertThrowsError(try TrackLayoutDetector().detect(frame(tape:false,cone:true),timestamp:6),"An isolated cone is not a track")
+    }
     func testScanIsOneShotAndRequiresExplicitApplyWithEditableDraft() throws {
         let engine = RaceEngine()
-        engine.apply(TrackingCommand(action:"detectTape"))
+        engine.apply(TrackingCommand(action:"detectTrack"))
         XCTAssertEqual(engine.snapshot.tape.status,"scanning")
         let result = engine.process(try frame(),timestamp:10).snapshot
         XCTAssertEqual(result.tape.status,"ready"); XCTAssertNil(result.boundary.outer)

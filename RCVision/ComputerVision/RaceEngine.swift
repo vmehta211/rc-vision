@@ -13,7 +13,8 @@ public struct RaceSnapshot: Codable {
 
 /// Shared by live capture and the macOS replay verifier. Call serially.
 public final class RaceEngine {
-    private lazy var tapeDetector = BlueTapeDetector()
+    private lazy var tapeDetector = TrackLayoutDetector()
+    public var onTrackDiagnostics:((Double,String)->Void)?
     private var tape = TapeScanSnapshot()
     private let tracker = CarTracker()
     private var boundaries = TrackBoundaryMonitor()
@@ -35,7 +36,7 @@ public final class RaceEngine {
         lastCommandError = nil
         func reject(_ message:String) -> Bool { lastCommandError = message; return false }
         guard command.isValid else { return reject("Invalid command or geometry.") }
-        let geometry = ["course","line","clearLine","boundary","infield","clearBoundary","clearOuter","clearInfield","detectTape","applyTape","tapeBoundary","tapeInfield","tapeLine","cancelTape"]
+        let geometry = ["course","line","clearLine","boundary","infield","clearBoundary","clearOuter","clearInfield","detectTape","detectTrack","applyTape","tapeBoundary","tapeInfield","tapeLine","cancelTape"]
         if sessionActive && geometry.contains(command.action) { return reject("Stop the session before editing the track.") }
         if command.action == "course" && command.revision != courseRevision { return reject("Track or camera changed in another window. Reload the track before saving.") }
         if command.action == "restoreResults" && (sessionActive || timer.completedLaps != 0 || boundaries.snapshot.totalIncidents != 0 || command.revision != courseRevision) { return reject("Completed results can only be restored to an empty, stopped session with the current track revision.") }
@@ -60,7 +61,7 @@ public final class RaceEngine {
         case "line": if tape.proposal != nil { tape.proposal?.startFinish = command.line! }; boundaries.reset(); timer.setLine(command.line!); tracker.setStartLine(command.line!); car = nil
         case "reset": sessionActive = false; boundaries.reset(); timer.reset(); tracker.stop(); car = nil
         case "stop": sessionActive = false; tracker.stop(); timer.suspend(); car = nil
-        case "detectTape": tape = TapeScanSnapshot(); tape.status = "scanning"; tape.message = "Looking for closed blue tape outlines…"
+        case "detectTape", "detectTrack": tape = TapeScanSnapshot(); tape.status = "scanning"; tape.message = "Finding track borders, cone markers and the start/finish strip…"
         case "cancelTape": tape = TapeScanSnapshot()
         case "tapeBoundary": if tape.proposal != nil { tape.proposal?.outer = command.polygon! }
         case "tapeLine": if tape.proposal != nil { tape.proposal?.startFinish = command.line! }
@@ -72,7 +73,7 @@ public final class RaceEngine {
                 }
                 boundaries.setOuter(proposal.outer); boundaries.clearExclusions()
                 if let infield = proposal.infield { boundaries.setExclusion(infield) }
-                tape.proposal = nil; tape.status = "applied"; tape.message = proposal.startFinish == nil ? "Detected boundaries applied. Set the start/finish line if needed." : "Detected track and start/finish applied. Cross the line to begin practice."
+                tape.proposal = nil; tape.status = "applied"; tape.message = proposal.startFinish == nil ? "Detected track boundaries applied. Set the start/finish line if needed." : "Detected track and start/finish applied. Cross the line to begin practice."
             }
         case "boundary": boundaries.setOuter(command.polygon!)
         case "infield": boundaries.setExclusion(command.polygon!)
@@ -85,7 +86,7 @@ public final class RaceEngine {
         default: break
         }
         if geometry.contains(command.action) { tracker.setDetectionRegion(DetectionRegion(outer:boundaries.snapshot.outer,exclusions:boundaries.snapshot.exclusions)) }
-        if geometry.contains(command.action) && !["detectTape","cancelTape","tapeBoundary","tapeInfield","tapeLine"].contains(command.action) { courseRevision = UUID().uuidString }
+        if geometry.contains(command.action) && !["detectTape","detectTrack","cancelTape","tapeBoundary","tapeInfield","tapeLine"].contains(command.action) { courseRevision = UUID().uuidString }
         timer.setBoundaryMonitoring(boundaries.snapshot.outer != nil)
         if !sessionActive { tracker.stop(); car = nil }
         if ["boundary","infield","clearBoundary","clearOuter","clearLine","clearInfield"].contains(command.action) { tape = TapeScanSnapshot() }
@@ -99,9 +100,15 @@ public final class RaceEngine {
         if let sourceSize, sourceSize != size { invalidateGeometry() }
         sourceSize = size
         if let proposal = tape.proposal, proposal.frameWidth != CVPixelBufferGetWidth(pixelBuffer) || proposal.frameHeight != CVPixelBufferGetHeight(pixelBuffer) {
-            tape.proposal = nil; tape.status = "failed"; tape.message = "Camera view changed. Detect blue tape again."
+            tape.proposal = nil; tape.status = "failed"; tape.message = "Camera view changed. Detect the track again."
         }
         if tape.status == "scanning" {
+            var diagnosticCount = 0
+            tapeDetector.onDiagnostics = { [weak self] message in
+                guard diagnosticCount < 64 else { return };diagnosticCount += 1
+                self?.onTrackDiagnostics?(timestamp,String(message.prefix(256)))
+            }
+            defer { tapeDetector.onDiagnostics = nil }
             let start = ProcessInfo.processInfo.systemUptime
             defer { tape.processingMS = (ProcessInfo.processInfo.systemUptime-start)*1000 }
             do {

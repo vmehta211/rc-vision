@@ -12,10 +12,11 @@ public struct TapeProposal: Codable {
     public let frameWidth: Int
     public let frameHeight: Int
     public let repairedGapPixels: Int
+    public var markerComponents:Int? = nil
 }
 public struct TapeScanSnapshot: Codable {
     public var status = "idle"
-    public var message = "Detect blue tape to suggest track boundaries"
+    public var message = "Detect the track from its visible borders and cone markers"
     public var processingMS: Double?
     public var proposal: TapeProposal?
     public init() {}
@@ -68,20 +69,46 @@ public final class BlueTapeDetector {
             else { hue = 60*((g-b)/delta); if hue < 0 { hue += 360 } }
             return (185...265).contains(hue)
         }
-        var blue = [UInt8](repeating:0,count:w*h)
+        var blue = [UInt8](repeating:0,count:w*h), marker = [UInt8](repeating:0,count:w*h), strong = [UInt8](repeating:0,count:w*h)
         var count = 0
         for y in 0..<h { for x in 0..<w {
             let i = y*rowBytes+x*4
             let b = Double(bytes[i])/255, g = Double(bytes[i+1])/255, r = Double(bytes[i+2])/255
-            let corrected = b > 0.08 && b > r*0.7 && isBlue(r/max(0.08,mean(redSum,x,y)),g/max(0.08,mean(greenSum,x,y)),b/max(0.08,mean(blueSum,x,y)))
-            if isBlue(r,g,b) || corrected { blue[y*w+x] = 1; count += 1 }
+            let high = max(r,g,b), low = min(r,g,b)
+            let cr = r/max(0.08,mean(redSum,x,y)), cg = g/max(0.08,mean(greenSum,x,y)), cb = b/max(0.08,mean(blueSum,x,y))
+            let corrected = b > 0.08 && b > r*0.7 && high-low >= 0.025 && (high-low)/max(0.001,high) >= 0.08 && cr < 0.95 && isBlue(cr,cg,cb)
+            let rawBlue = isBlue(r,g,b)
+            if rawBlue || corrected { blue[y*w+x] = 1 }
+            if rawBlue || (corrected && b > r*1.05 && (high-low)/max(0.001,high) >= 0.20) { strong[y*w+x] = 1 }
+            let pink = r > 0.30 && r > g*1.10 && cr > cg*1.20 && cb > cg*1.10
+            let orange = r > 0.35 && r > g*1.15 && cr > cg*1.30 && cg > cb*1.05
+            if pink || orange { marker[y*w+x] = 1 }
         } }
-        onDiagnostics?("Blue pixels: \(count) / \(w*h)")
+        blue = supportedBorderColor(weak:blue,strong:strong,w:w,h:h)
+        count = blue.reduce(0) { $0+Int($1) }
+        onDiagnostics?("Supported border pixels: \(count) / \(w*h)")
         guard Double(count)/Double(w*h) >= 0.002, Double(count)/Double(w*h) < 0.35 else { throw TapeError.noTape }
+        // Cone ground-contact evidence complements visible border pixels; do not turn
+        // furniture, cone tops or arbitrary room colors into a course outline.
+        let repairedMarkers = morphology(marker,w:w,h:h,radius:3,dilate:true)
+        let assisted = markerBaseSupport(blue:blue,markers:repairedMarkers,w:w,h:h)
+        onDiagnostics?("Supported marker components: \(assisted.count)")
+        let boundaryEvidence = assisted.mask
+        if let onMask {
+            for (pixels,label) in [(blue,0),(repairedMarkers,-1),(boundaryEvidence,-2)] {
+                var diagnostic:CVPixelBuffer?
+                if CVPixelBufferCreate(kCFAllocatorDefault,w,h,kCVPixelFormatType_OneComponent8,nil,&diagnostic) == kCVReturnSuccess,let diagnostic {
+                    CVPixelBufferLockBaseAddress(diagnostic,[])
+                    let p = CVPixelBufferGetBaseAddress(diagnostic)!.assumingMemoryBound(to:UInt8.self),stride = CVPixelBufferGetBytesPerRow(diagnostic)
+                    for y in 0..<h { for x in 0..<w { p[y*stride+x] = pixels[y*w+x] == 0 ? 0 : 255 } }
+                    CVPixelBufferUnlockBaseAddress(diagnostic,[]);onMask(diagnostic,label)
+                }
+            }
+        }
         // Repair only short gaps. Never bridge large occlusions or invent a full course.
         var best: (proposal:TapeProposal, area:Double)?
         for radius in [1,2,3,4,6,8] {
-            let closed = morphology(blue,w:w,h:h,radius:radius,dilate:true)
+            let closed = morphology(boundaryEvidence,w:w,h:h,radius:radius,dilate:true)
             var mask: CVPixelBuffer?
             guard CVPixelBufferCreate(kCFAllocatorDefault,w,h,kCVPixelFormatType_OneComponent8,nil,&mask) == kCVReturnSuccess, let mask else { throw TapeError.image }
             CVPixelBufferLockBaseAddress(mask,[])
@@ -121,7 +148,20 @@ public final class BlueTapeDetector {
             observation.topLevelContours.forEach { visit($0,depth:0) }
             // A tape outline encloses mostly non-blue floor. Solid blue furniture is not an outline.
             onDiagnostics?("Radius \(radius): \(contours.count) valid polygons; largest \(contours.sorted { $0.area > $1.area }.prefix(4).map { String(format:"%.3f/%.3f",$0.area,$0.holeArea) }.joined(separator:", "))")
-            let rings = contours.filter { $0.area >= 0.05 && $0.area <= 0.94 && $0.holeArea/$0.area >= 0.55 }.sorted { $0.area > $1.area }
+            let rings = contours.filter { candidate in
+                guard candidate.area >= 0.05 && candidate.area <= 0.94 else { return false }
+                let enclosedFraction = candidate.holeArea/candidate.area
+                if enclosedFraction >= 0.55 { return true }
+                guard enclosedFraction >= 0.35, let region = DetectionRegion(outer:candidate.polygon) else { return false }
+                // Dilation thickens the near border much more than the far one. Test the
+                // enclosed free area against original pixels instead of the grown band.
+                let interior = region.mask(width:w,height:h)
+                var floor = 0,total = 0
+                for y in stride(from:0,to:h,by:2) { for x in stride(from:0,to:w,by:2) where interior[y*w+x] != 0 {
+                    total += 1;if boundaryEvidence[y*w+x] == 0 { floor += 1 }
+                } }
+                return total > 0 && Double(floor)/Double(total) >= 0.65
+            }.sorted { $0.area > $1.area }
             guard let outer = rings.first else { continue }
             var supported = 0, sampled = 0
             for y in stride(from:0,to:h,by:2) { for x in stride(from:0,to:w,by:2) where blue[y*w+x] != 0 {
@@ -152,7 +192,8 @@ public final class BlueTapeDetector {
                 }
                 return near/max(0.0001,perimeter) < 0.35
             }.max { $0.area < $1.area }
-            let proposal = TapeProposal(outer:outer.polygon,infield:inner?.polygon,timestamp:timestamp,frameWidth:sourceWidth,frameHeight:sourceHeight,repairedGapPixels:radius*2)
+            var proposal = TapeProposal(outer:outer.polygon,infield:inner?.polygon,timestamp:timestamp,frameWidth:sourceWidth,frameHeight:sourceHeight,repairedGapPixels:radius*2)
+            proposal.markerComponents = assisted.count
             if best == nil || outer.area > best!.area*1.15 || (outer.area >= best!.area*0.97 && best!.proposal.infield == nil && proposal.infield != nil) { best = (proposal,outer.area) }
         }
         if let best {
@@ -162,6 +203,65 @@ public final class BlueTapeDetector {
             return proposal
         }
         throw TapeError.openOutline
+    }
+    /// Hysteresis color segmentation: retain faded border pixels only when connected
+    /// to strong border color. A neutral wall must not become a blue boundary merely
+    /// because its local lighting differs from the floor.
+    private func supportedBorderColor(weak:[UInt8],strong:[UInt8],w:Int,h:Int) -> [UInt8] {
+        var joined = morphology(weak,w:w,h:h,radius:3,dilate:true)
+        var result = [UInt8](repeating:0,count:w*h),stack:[Int] = []
+        for start in joined.indices where joined[start] != 0 {
+            joined[start] = 0;stack.removeAll(keepingCapacity:true);stack.append(start)
+            var cursor = 0,seeds = 0
+            while cursor < stack.count {
+                let i = stack[cursor];cursor += 1;let x = i%w,y = i/w
+                if strong[i] != 0 { seeds += 1 }
+                for dy in -1...1 { for dx in -1...1 where x+dx >= 0 && x+dx < w && y+dy >= 0 && y+dy < h {
+                    let next = (y+dy)*w+x+dx
+                    if joined[next] != 0 { joined[next] = 0;stack.append(next) }
+                } }
+            }
+            if seeds >= 3 { for i in stack where weak[i] != 0 { result[i] = 1 } }
+        }
+        return result
+    }
+    /// Add only observed marker bases supported by nearby border evidence. Long chains
+    /// need separated border anchors; unsupported spaces still remain empty.
+    private func markerBaseSupport(blue:[UInt8],markers:[UInt8],w:Int,h:Int) -> (mask:[UInt8],count:Int) {
+        var remaining = markers, combined = blue, stack:[Int] = [], accepted = 0
+        func nearBorder(_ x:Int,_ y:Int) -> Bool {
+            for dy in -6...6 { for dx in -6...6 where x+dx >= 0 && x+dx < w && y+dy >= 0 && y+dy < h {
+                if blue[(y+dy)*w+x+dx] != 0 { return true }
+            } }
+            return false
+        }
+        for start in remaining.indices where remaining[start] != 0 {
+            remaining[start] = 0;stack.removeAll(keepingCapacity:true);stack.append(start)
+            var cursor = 0,minX = w,maxX = 0,minY = h,maxY = 0
+            while cursor < stack.count {
+                let index = stack[cursor];cursor += 1;let x = index%w,y = index/w
+                minX = min(minX,x);maxX = max(maxX,x);minY = min(minY,y);maxY = max(maxY,y)
+                for dy in -1...1 { for dx in -1...1 where x+dx >= 0 && x+dx < w && y+dy >= 0 && y+dy < h {
+                    let next = (y+dy)*w+x+dx
+                    if remaining[next] != 0 { remaining[next] = 0;stack.append(next) }
+                } }
+            }
+            let width = maxX-minX+1,height = maxY-minY+1
+            guard stack.count >= 2,stack.count <= w*h/60,width >= 1,height >= 1,
+                  width <= max(30,w*35/100),height <= max(36,h*18/100) else { continue }
+            var bases = [Int](repeating:-1,count:width)
+            for index in stack { bases[index%w-minX] = max(bases[index%w-minX],index/w) }
+            let anchors = bases.indices.filter { bases[$0] >= 0 && nearBorder(minX+$0,bases[$0]) }
+            guard anchors.count >= min(2,width) else { continue }
+            let supportedChain = width <= 30 || anchors.last!-anchors.first! >= width*2/5
+            var added = 0
+            for column in bases.indices where bases[column] >= 0 && (supportedChain || anchors.contains(column)) {
+                let x = minX+column,y = bases[column]
+                for dy in -1...0 where y+dy >= 0 { let i = (y+dy)*w+x;if combined[i] == 0 { combined[i] = 1;added += 1 } }
+            }
+            if added > 0 { accepted += 1 }
+        }
+        return (combined,accepted)
     }
     /// Remove small outward branches attached through a narrow neck (e.g. a blue basket
     /// touching the tape). Never fill a large concavity or replace the course with a hull.
@@ -224,9 +324,13 @@ public final class BlueTapeDetector {
         public var errorDescription: String? {
             switch self {
             case .image: return "Camera image could not be read. Try again."
-            case .noTape: return "Not enough distinct blue tape found. Show the whole course in steady light."
-            case .openOutline: return "No reliable closed blue outline found. Reveal hidden tape or use the editable outline controls."
+            case .noTape: return "Not enough visible track-border evidence. Show the course and its border/cone markers in steady light."
+            case .openOutline: return "Could not reliably close the track boundary. Review visible borders and cone markers, or complete the outline manually."
             }
         }
     }
 }
+
+/// Track-layout detection combines visible border color, cone bases and enclosed-lane topology.
+/// Keep the old type available for replay/log compatibility.
+public typealias TrackLayoutDetector = BlueTapeDetector

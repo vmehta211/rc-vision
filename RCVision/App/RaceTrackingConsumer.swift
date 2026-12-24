@@ -36,7 +36,10 @@ final class RaceTrackingConsumer: FrameConsumer {
     var onSilence: () -> Void = {}
     private var lastOfferedTimestamp = -Double.infinity
     var onAnnouncement: (String) -> Void = { _ in }
-    init(metrics: Metrics) { self.metrics = metrics }
+    init(metrics: Metrics) {
+        self.metrics = metrics
+        engine.onTrackDiagnostics = { [weak self] time,message in self?.recorder?.log("trackDetectionDiagnostic",timestamp:time,fields:["message":message]) }
+    }
     func command(_ command: TrackingCommand, completion: ((Bool,String)->Void)? = nil) {
         guard command.isValid else { completion?(false,"Invalid command"); return }
         queue.async { [self] in
