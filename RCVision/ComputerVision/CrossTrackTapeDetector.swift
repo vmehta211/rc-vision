@@ -76,7 +76,8 @@ struct CrossTrackTapeDetector {
                 let start = TrackPoint(x:origin.x+a*direction.x,y:origin.y+a*direction.y)
                 let end = TrackPoint(x:origin.x+b*direction.x,y:origin.y+b*direction.y)
                 let line = FinishLine(a:start,b:end)
-                guard line.isValid else { continue }
+                guard line.isValid, transverseEndpoint(start,dx:dx,dy:dy,polygon:outer,w:w,h:h),
+                      transverseEndpoint(end,dx:dx,dy:dy,polygon:infield,w:w,h:h) else { continue }
                 var supported = 0, count = 0, gap = 0, longestGap = 0, validLane = 0
                 // Exclude endpoint padding from contour repair; require evidence throughout the lane.
                 let trim = min(6.0,length*0.15)
@@ -113,6 +114,19 @@ struct CrossTrackTapeDetector {
             if separation(winner.line,other.line,w:w,h:h) > 8 { return nil }
         }
         return winner.line
+    }
+    /// At a corner the nearest edge alone can look transverse even when the strip
+    /// follows the other incident border. Such continuations require manual placement.
+    private func transverseEndpoint(_ p:TrackPoint,dx:Double,dy:Double,polygon:TrackPolygon,w:Int,h:Int) -> Bool {
+        for i in polygon.points.indices {
+            let a=polygon.points[i],b=polygon.points[(i+1)%polygon.points.count]
+            let ex=(b.x-a.x)*Double(w),ey=(b.y-a.y)*Double(h),length=hypot(ex,ey)
+            guard length>0.001 else {return false}
+            let px=(p.x-a.x)*Double(w),py=(p.y-a.y)*Double(h)
+            let t=max(0,min(1,(px*ex+py*ey)/(length*length)))
+            if hypot(px-t*ex,py-t*ey)<=6,abs(dx*ey-dy*ex)/length<0.35 {return false}
+        }
+        return true
     }
     private func closestEdge(_ p:Pixel,polygons:[TrackPolygon],w:Int,h:Int) -> (distance:Double,dx:Double,dy:Double) {
         var best = (distance:Double.infinity,dx:0.0,dy:0.0)

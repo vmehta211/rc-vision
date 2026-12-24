@@ -25,4 +25,4 @@ Existing footage is the first data source. If broader generalization needs exter
 
 ## Current work state
 
-The approved reference, benchmark, scorer and first measured iteration are complete. See `Tools/TrackBenchmark/README.md`, RESULTS.md and VISION_MODELS.md. The corpus and reference stay private under ignored `edit/`. The 0.12.0 adaptive batch improves held-out fixed-view overlap and non-blue procedural coverage, but real gate detection and low-light live calibration remain unresolved. Further changes must add independent scenes and preserve split isolation; do not repeatedly tune against the already inspected held-out recording.
+The approved reference, benchmark, scorer and first measured iteration are complete. See `Tools/TrackBenchmark/README.md`, RESULTS.md and VISION_MODELS.md. The corpus and reference stay private under ignored `edit/`. The 0.12.1 adaptive batch improves held-out fixed-view overlap and non-blue procedural coverage, but real gate detection and low-light live calibration remain unresolved. Further changes must add independent scenes and preserve split isolation; do not repeatedly tune against the already inspected held-out recording.

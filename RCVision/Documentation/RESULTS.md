@@ -189,6 +189,8 @@ Date: 2026-12-20 (America/Los_Angeles).
 
 ## Reference-scored calibration — 0.12.0 (18)
 
+This initial batch is superseded by the gate-audit correction in 0.12.1 below: one incorrect gate was missed by the original aggregate acceptance check.
+
 - Built the dependency-free `TrackBenchmark` executable and core scorer. Inputs are bounded original-recording BGRA frames, private normalized course labels and explicit ignored occlusion regions. Reports fingerprint source pixels, labels, manifests and the executable; enforce recording-session and exact-duplicate split isolation; penalize abstentions in positive overlap; score symmetric boundary distance, false infield exclusion and finite gates; export a local pink-reference/green-prediction gallery. Imported proposals support later model comparisons.
 - The frozen corpus has **31 cases**: 12 captured frames from four recordings of the same fixed course/view (9 development, 3 held out), six same-session cropped room challenges and 13 procedural tests (7 positive color/layout cases, 6 negatives). The user-approved reference was visually checked against each recording's camera pose. Short parked-car occlusions are ignored. Crops and procedural cases are derived challenges, not independent real camera scenes or a training dataset. Private images, normalized course coordinates and reports stay under ignored `edit/`.
 - Iteration 1 selected one dominant ribbon family: synthetic success improved but all nine real development frames failed. Iteration 2 tested multiple families but still failed the real cases. Neither was shipped. The retained batch adds local support for faded chromatic evidence, bounded geometry ranking across up to three observed hue families plus neutral and optional legacy-blue hypotheses, and observed ribbon-midpoint fitting. Blue is not required: red/green/white/charcoal/yellow challenges are supported. Calibration remains one-shot and never consumes reference geometry during inference.
@@ -209,3 +211,25 @@ Date: 2026-12-20 (America/Los_Angeles).
 - All **85 optimized Swift tests passed**, including scorer identity/order invariance, abstention/negative handling, ignored uncertainty, false-infield penalties and four non-blue paint colors. CLI checks verified perfect reference imports, rejected session leakage and rejected same-pixel cross-split leakage. Clean signed Release iOS build, strict code-signature verification and bundled viewer comparison passed. Installed/launched 0.12.0 (18), preserving the latest saved course/settings and zero lap results; no proposal was applied.
 - **Live device limitation:** by validation time the room lights were off. All three original-buffer device scans declined to propose a track. Measured scan times were 5156 ms cold, 1574/1608 ms afterward; these are failed low-light calibration costs, not accuracy or sustained-performance claims. The saved course remained unchanged and setup inactive. Brighter original-recording results above must not be presented as a successful live low-light test.
 - Reviewed SAM 2, MobileSAM and EdgeSAM upstream source/license/deployment information in VISION_MODELS.md. No weights were downloaded, no model was trained and no third-party app dependency was added. Pretrained segmentation comparisons are the next candidate experiment; the new scorer supports them.
+
+## Gate audit and fresh holdout — 0.12.1 (19)
+
+- Final audit found that the comparator tracked correct-gate counts but omitted incorrect proposed gates from its acceptance guard. In 0.12.0 one real held-out proposal followed an inner-border corner instead of the approved cross-strip (48.9-pixel endpoint error, 39.2-degree angle error). The corrected comparator rejects that earlier batch. Incorrect-gate counts are now explicit and cannot increase in an accepted batch.
+- Added a conservative endpoint-transversality check against every border segment within the six-pixel endpoint uncertainty neighborhood. A strip following another incident edge at a corner is ambiguous and requires manual placement. A new regression test reproduces the corner-continuation case. No support/continuity requirement was weakened.
+- Because that failure was inspected to develop the correction, its recording and derived crops were promoted to development/regression cases. Added three frames and three room crops from a previously unscored fifth recording as the new held-out set, after visually checking unchanged camera pose. The final **37-case** corpus contains 15 captured positives, 9 same-session cropped-source negatives, 7 procedural positives and 6 procedural negatives. It still covers one fixed real course/view, not arbitrary tracks.
+
+| Final metric | Legacy evidence baseline | Adaptive |
+| --- | ---: | ---: |
+| Real detections | 14/15 | 15/15 |
+| Mean visible real drivable IoU | 0.672 | 0.761 |
+| Fresh held-out recording IoU | 0.759 | 0.771 |
+| Incorrect proposed real gates | 0/15 | 0/15 |
+| Correct real gates | 0/15 | 0/15 |
+| Procedural detections / correct gates | 2/7 | 7/7 |
+| Procedural mean IoU | 0.244 | 0.899 |
+| False accepted cropped-source/procedural negatives | 0/15 | 0/15 |
+
+- Both comparison batches pass the corrected acceptance guard. Some individual overlaps still regress; visible false-infield exclusion averages 0.0045 for adaptive versus 0.0009 for legacy. Real gate detection and live low-light calibration remain unresolved; rejected gates are not counted as successful timing calibration. No custom model training or reference-coordinate inference was introduced.
+- All **86 optimized Swift tests passed**, the signed iOS build and strict signature verification passed, and 0.12.1 (19) was installed/launched with the saved course/settings restored. The three failed low-light native calibration measurements above belong to 0.12.0; they are not replaced by offline benchmark improvements or claimed as a successful live test.
+
+- Final 0.12.1 original-buffer device check: failed in 1525.6 ms under the same low-light conditions. Saved course/settings were verified unchanged, and the session remained stopped.

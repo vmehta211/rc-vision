@@ -19,12 +19,13 @@ def summary(rows):
             'meanFalseInfieldExclusion':statistics.mean(s['falseInfieldExclusion'] for s in positives) if positives else None,
             'negativeCases':len(negatives),'falsePositives':sum(s['falsePositive'] for s in negatives),
             'gateExpected':sum(s['gateExpected'] for s in positives),
+            'incorrectGates':sum(s['gateDetected'] and (not s['gateExpected'] or s.get('gateEndpointPixels',float('inf'))>10 or s.get('gateAngleDegrees',float('inf'))>15) for s in positives+negatives),
             'correctGates':sum(s.get('gateEndpointPixels',float('inf'))<=10 and s.get('gateAngleDegrees',float('inf'))<=15 for s in positives),
             'meanScanMS':statistics.mean(r['processingMS'] for r in rows)}
 old=summary(b.values());new=summary(c.values())
 regressions=sorted([{'id':k,'iouDelta':c[k]['score']['drivableIoU']-b[k]['score']['drivableIoU']} for k in b if 'drivableIoU' in b[k]['score']],key=lambda r:r['iouDelta'])
 result={'baseline':old,'candidate':new,'worstIoUDeltas':regressions[:3],
-        'batchImproves':new['falsePositives']<=old['falsePositives'] and new['detected']>=old['detected'] and new['correctGates']>=old['correctGates'] and (new['meanIoU'] or 0)>(old['meanIoU'] or 0)+0.01}
+        'batchImproves':new['falsePositives']<=old['falsePositives'] and new['detected']>=old['detected'] and new['correctGates']>=old['correctGates'] and new['incorrectGates']<=old['incorrectGates'] and (new['meanIoU'] or 0)>(old['meanIoU'] or 0)+0.01}
 print(json.dumps(result,indent=2))
 if a.json:
     with open(a.json,'w') as f:json.dump(result,f,indent=2)

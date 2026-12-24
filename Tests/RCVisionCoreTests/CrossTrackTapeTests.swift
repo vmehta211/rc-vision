@@ -44,6 +44,10 @@ final class CrossTrackTapeTests: XCTestCase {
         XCTAssertGreaterThan(max(line.a.x,line.b.x),0.38)
         XCTAssertLessThan(max(line.a.x,line.b.x),0.43)
     }
+    func testCornerFollowingStripRequiresManualChoice() {
+        let blue=mask(lines:[(TrackPoint(x:0.05,y:0.3),TrackPoint(x:0.4,y:0.3))])
+        XCTAssertNil(CrossTrackTapeDetector().detect(blue:blue,width:w,height:h,outer:outer,infield:inner))
+    }
     func testTwoCrossStripsRequireManualChoice() {
         let blue = mask(lines:[(TrackPoint(x:0.05,y:0.4),TrackPoint(x:0.4,y:0.4)),(TrackPoint(x:0.05,y:0.6),TrackPoint(x:0.4,y:0.6))])
         XCTAssertNil(CrossTrackTapeDetector().detect(blue:blue,width:w,height:h,outer:outer,infield:inner))
