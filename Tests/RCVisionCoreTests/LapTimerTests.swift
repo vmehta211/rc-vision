@@ -107,6 +107,18 @@ final class LapTimerTests: XCTestCase {
         XCTAssertEqual(lap.number,1); XCTAssertEqual(lap.seconds,4.8,accuracy:0.00001)
         timer.reset(); XCTAssertFalse(timer.requiresStationaryHold); XCTAssertFalse(timer.snapshot(at:21).practiceComplete)
     }
+    func testNanoStagingAllowsBoundedLocalizationJitterButCancelsRealMovement() {
+        var timer=LapTimer(stagingJitterFraction:0.30);practiceApproach(&timer)
+        func point(_ y:Double,_ t:Double)->LapEvent? {
+            timer.observe(TrackPoint(x:0.5,y:y),timestamp:t,box:TrackBox(x:0.485,y:y-0.015,width:0.03,height:0.03))
+        }
+        for i in 103...111 {_ = point(0.45,Double(i)/10)}
+        XCTAssertEqual(timer.startPhase,"countdown")
+        for i in 112...122 {_ = point(i%2 == 0 ? 0.454:0.446,Double(i)/10)}
+        XCTAssertEqual(timer.startPhase,"countdown","A few pixels of localization jitter should not restart staging")
+        guard case .countdownCancelled? = point(0.42,12.3) else {return XCTFail("Actual displacement must cancel")}
+        XCTAssertEqual(timer.startPhase,"practice");XCTAssertNil(timer.startTimestamp)
+    }
     func testCountdownCancelsOnMovementLossOrGapAndDoesNotCatchUp() {
         for reason in ["move","loss","gap"] {
             var timer = LapTimer(); practiceApproach(&timer)

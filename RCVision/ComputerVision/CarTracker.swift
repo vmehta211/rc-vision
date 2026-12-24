@@ -2,6 +2,8 @@ import Foundation
 import Vision
 import CoreVideo
 
+public enum TrackingBackend:String,Codable { case vision, nanoTrack }
+
 public struct CarObservation: Codable {
     public let state: String
     public let box: TrackBox?
@@ -14,6 +16,9 @@ public struct CarObservation: Codable {
     public let lossReason: String?
     public let trackingSource:String?
     public let visionConfidence:Double?
+    public let modelConfidence:Double?
+    public let modelTrackingScore:Double?
+    public let modelInferenceMS:Double?
 }
 
 /// A short bridge between two measured motion proposals belonging to an established car.
@@ -76,9 +81,14 @@ struct MotionScaleAnchor {
     }
 }
 
-/// Motion acquisition + native Vision tracking for one moving car on a fixed camera.
+/// Motion acquisition + selectable native Core ML/Vision tracking for one moving car.
 /// Call serially; all retained image history is bounded and downsampled.
 public final class CarTracker {
+    public let backend:TrackingBackend
+    private var nano:NanoTrack?
+    public var modelReady:Bool {backend == .vision || nano != nil}
+    public var modelPreparationMS:Double? {nano?.preparationMS}
+    public func prepare() throws { if backend == .nanoTrack && nano == nil { nano = try NanoTrack() } }
     private var handler = VNSequenceRequestHandler()
     private var request: VNTrackObjectRequest?
     private var observation: VNDetectedObjectObservation?
@@ -110,7 +120,7 @@ public final class CarTracker {
     private var wasStationaryHold = false
     public func finishPractice() { calibrated = true }
     private var acquisitionLine: FinishLine?
-    public init(stationaryGraceSeconds:Double = 10) { self.stationaryGraceSeconds = max(1,min(30,stationaryGraceSeconds)) }
+    public init(stationaryGraceSeconds:Double = 10,backend:TrackingBackend = .vision) { self.backend=backend;self.stationaryGraceSeconds = max(1,min(30,stationaryGraceSeconds)) }
     public func startAutomatic() {
         clearTrack(); lossReason = nil; automatic = true; state = "searching"; seed = nil
         detector.reset(); lastDetectionTime = -.infinity; appearance = nil; lastBox = nil; lastSeenTime = nil
@@ -128,16 +138,17 @@ public final class CarTracker {
     }
     public func stop() { startAutomatic(); automatic = false; state = "off" }
     private func clearTrack() {
-        request = nil; observation = nil; handler = VNSequenceRequestHandler(); continuation.reset(); scaleAnchor.reset()
+        request = nil; observation = nil; handler = VNSequenceRequestHandler(); continuation.reset(); scaleAnchor.reset(); nano?.reset()
         pendingCandidate = nil; confirmations = 0; correction = nil; correctionCount = 0; motionAnchor = nil; wasStationaryHold = false
     }
     private func loseTrack(_ reason:String) { clearTrack(); lossReason = reason; state = automatic ? "reacquiring" : "off" }
     public func process(_ pixelBuffer: CVPixelBuffer, timestamp: Double, stationaryHold: Bool = false) -> CarObservation {
         let width = CVPixelBufferGetWidth(pixelBuffer), height = CVPixelBufferGetHeight(pixelBuffer)
         var measuredVisionConfidence:Double?
+        var measuredModelConfidence:Double?,modelTrackingScore:Double?,modelInferenceMS:Double?
         var trackingSource:String?
         func result(_ box: TrackBox? = nil, _ confidence: Double = 0, acquired: Bool = false) -> CarObservation {
-            CarObservation(state: state, box: box, confidence: confidence, timestamp: timestamp, frameWidth: width, frameHeight: height, acquired: acquired,lossReason:lossReason,trackingSource:trackingSource,visionConfidence:measuredVisionConfidence)
+            CarObservation(state: state, box: box, confidence: confidence, timestamp: timestamp, frameWidth: width, frameHeight: height, acquired: acquired,lossReason:lossReason,trackingSource:trackingSource,visionConfidence:measuredVisionConfidence,modelConfidence:measuredModelConfidence,modelTrackingScore:modelTrackingScore,modelInferenceMS:modelInferenceMS)
         }
         guard timestamp.isFinite, automatic else { return result() }
         if let previousSize, previousSize != (width, height) { startAutomatic() }
@@ -203,24 +214,42 @@ public final class CarTracker {
             } else { pendingCandidate = nil; confirmations = 0 }
         }
         guard let observation else { return result() }
-        let activeRequest = request ?? VNTrackObjectRequest(detectedObjectObservation: observation)
-        activeRequest.inputObservation = observation
-        activeRequest.trackingLevel = .accurate
-        request = activeRequest
         do {
-            try handler.perform([activeRequest], on: pixelBuffer, orientation: .up)
-            let trackedResult = activeRequest.results?.first as? VNDetectedObjectObservation
-            measuredVisionConfidence = trackedResult.map { Double($0.confidence) }
+            var trackedResult:VNDetectedObjectObservation?
+            var proposedBox:TrackBox?
             var rejectedReason:String?
-            let proposedBox = trackedResult.map { TrackBox(visionRect:$0.boundingBox) }
-            if trackedResult == nil || trackedResult!.confidence < 0.55 { rejectedReason = "visionConfidence" }
-            else if proposedBox?.isValid != true { rejectedReason = "invalidBox" }
-            else if !justAcquired, let lastBox, let lastSeenTime, let proposedBox {
-                let distance = hypot(proposedBox.center.x-lastBox.center.x,proposedBox.center.y-lastBox.center.y)
-                let ratio = proposedBox.width*proposedBox.height/(lastBox.width*lastBox.height)
-                if distance > 0.02+2*max(0,timestamp-lastSeenTime) || !(0.25...4).contains(ratio) { rejectedReason = "visionJumpOrScale" }
+            var nanoImage:NanoImage?
+            if backend == .nanoTrack {
+                try prepare()
+                guard let nano else {throw NanoError.modelMissing}
+                let color=try nano.image(pixelBuffer);nanoImage=color
+                if justAcquired || !nano.isInitialized {try nano.initialize(color,box:TrackBox(visionRect:observation.boundingBox))}
+                let prediction=try nano.update(color)
+                measuredModelConfidence=prediction.confidence;modelTrackingScore=prediction.weightedScore;modelInferenceMS=prediction.inferenceMS
+                proposedBox=prediction.box
+                trackedResult=VNDetectedObjectObservation(boundingBox:prediction.box.visionRect)
+                let seedBox=TrackBox(visionRect:observation.boundingBox)
+                if justAcquired && hypot(prediction.box.center.x-seedBox.center.x,prediction.box.center.y-seedBox.center.y)>max(0.012,max(seedBox.width,seedBox.height)*0.5) {rejectedReason="nanoSeedMismatch"}
+                else if prediction.confidence < 0.55 {rejectedReason="nanoConfidence"}
+                else if !prediction.textured {rejectedReason="nanoLowTexture"}
+            } else {
+                let activeRequest = request ?? VNTrackObjectRequest(detectedObjectObservation:observation)
+                activeRequest.inputObservation=observation;activeRequest.trackingLevel = .accurate;request=activeRequest
+                try handler.perform([activeRequest],on:pixelBuffer,orientation:.up)
+                trackedResult=activeRequest.results?.first as? VNDetectedObjectObservation
+                measuredVisionConfidence=trackedResult.map {Double($0.confidence)}
+                proposedBox=trackedResult.map {TrackBox(visionRect:$0.boundingBox)}
+                if trackedResult == nil || trackedResult!.confidence < 0.55 {rejectedReason="visionConfidence"}
             }
-            if rejectedReason == nil, !justAcquired, let proposedBox, !scaleAnchor.accepts(proposedBox) { rejectedReason = "visionScaleDrift" }
+            if rejectedReason == nil {
+                if proposedBox?.isValid != true { rejectedReason = "invalidBox" }
+                else if !justAcquired,let lastBox,let lastSeenTime,let proposedBox {
+                    let distance=hypot(proposedBox.center.x-lastBox.center.x,proposedBox.center.y-lastBox.center.y)
+                    let ratio=proposedBox.width*proposedBox.height/(lastBox.width*lastBox.height)
+                    if distance>0.02+2*max(0,timestamp-lastSeenTime) || !(0.25...4).contains(ratio) {rejectedReason=backend == .vision ? "visionJumpOrScale":"nanoJumpOrScale"}
+                }
+            }
+            if rejectedReason == nil, !justAcquired, let proposedBox, !scaleAnchor.accepts(proposedBox) { rejectedReason = backend == .vision ? "visionScaleDrift":"nanoScaleDrift" }
             var tracked:VNDetectedObjectObservation
             var box:TrackBox
             var usedMotionRescue = false
@@ -237,9 +266,10 @@ public final class CarTracker {
                 }
                 box = measured.box; tracked = VNDetectedObjectObservation(boundingBox:box.visionRect)
                 handler = VNSequenceRequestHandler(); request = nil; usedMotionRescue = true
+                if let nano,let nanoImage {try nano.initialize(nanoImage,box:box)}
                 trackingSource = "motion"
             } else {
-                tracked = trackedResult!; box = proposedBox!; trackingSource = "vision"
+                tracked = trackedResult!; box = proposedBox!; trackingSource = backend == .vision ? "vision":"coremlNanoTrack"
             }
             // A turn can leave Vision stuck on tape while the car continues nearby.
             // Require two consecutive, appearance/size/position-matched motion proposals to reseed.
@@ -249,13 +279,14 @@ public final class CarTracker {
                     return (0.35...3).contains(ratio) && abs($0.darkness-(appearance ?? $0.darkness)) <= 45 &&
                         hypot($0.box.center.x-lastBox.center.x,$0.box.center.y-lastBox.center.y) <= min(0.16,0.025+1.5*max(0,timestamp-lastSeenTime))
                 }.min { a,b in hypot(a.box.center.x-lastBox.center.x,a.box.center.y-lastBox.center.y) < hypot(b.box.center.x-lastBox.center.x,b.box.center.y-lastBox.center.y) }
-                if let candidate = nearby, hypot(candidate.box.center.x-box.center.x,candidate.box.center.y-box.center.y) > max(0.015,min(box.width,box.height)*0.65) {
+                if let candidate = nearby, hypot(candidate.box.center.x-box.center.x,candidate.box.center.y-box.center.y) > (backend == .vision ? max(0.015,min(box.width,box.height)*0.65) : max(0.025,max(box.width,box.height)*0.9)) {
                     correctionCount = correction.map { hypot($0.box.center.x-candidate.box.center.x,$0.box.center.y-candidate.box.center.y) < 0.10 } == true ? correctionCount+1 : 1
                     correction = candidate
                     if correctionCount >= 2 {
                         tracked = VNDetectedObjectObservation(boundingBox:candidate.box.visionRect); box = candidate.box
                         handler = VNSequenceRequestHandler(); request = nil; correction = nil; correctionCount = 0
                         justAcquired = true; trackingSource = "motionCorrection"; continuation.reset(); scaleAnchor.establish(box)
+                        if let nano,let nanoImage {try nano.initialize(nanoImage,box:box)}
                     }
                 } else { correction = nil; correctionCount = 0 }
             }
@@ -282,7 +313,7 @@ public final class CarTracker {
                 if route.count < 576 && !route.contains(where: { hypot($0.x-box.center.x,$0.y-box.center.y)<0.015 }) { route.append(box.center) }
             }
             lossReason = nil; self.observation = tracked; state = !stationaryHold && timestamp-lastMotionEvidence > 0.75 ? "holding" : "tracking"; lastBox = box; lastSeenTime = timestamp
-            return result(box, usedMotionRescue ? measuredVisionConfidence ?? 0 : Double(tracked.confidence), acquired: justAcquired)
-        } catch { loseTrack("visionError"); return result() }
+            return result(box, measuredModelConfidence ?? measuredVisionConfidence ?? 0, acquired: justAcquired)
+        } catch { loseTrack(backend == .vision ? "visionError":"nanoError"); return result() }
     }
 }

@@ -13,7 +13,7 @@ Default: physical rear **0.5× ultra-wide**, **1920×1080 at 30 FPS**, JPEG stre
 5. Select the physical iPhone as the run destination and press **Run**. Approve any developer certificate trust prompt in iPhone **Settings → General → VPN & Device Management**.
 6. Allow **Camera** and **Local Network** access. Connect the browser device to the same Wi-Fi. Open the displayed `http://<iPhone-IP>:8080/` URL or scan its QR code.
 
-A free provisioning profile expires periodically (typically seven days); run from Xcode again to renew it. Once installed, streaming needs only the iPhone and Wi-Fi: disconnect the Mac. Keep the app in the foreground. Screen locking and backgrounding pause camera capture; **Dim screen** keeps the app open with a dark overlay and turns on automatically when a session starts. Restore it by tapping the phone or using Device → Audio & screen in the web UI.
+A free provisioning profile expires periodically (typically seven days); run from Xcode again to renew it. Once installed, streaming needs only the iPhone and Wi-Fi: disconnect the Mac. Keep the app in the foreground. Car following uses bundled Core ML NanoTrack v2 after motion confirms the moving target. Screen locking and backgrounding pause camera capture; **Dim screen** keeps the app open with a dark overlay and turns on automatically when a session starts. Restore it by tapping the phone or using Device → Audio & screen in the web UI.
 
 ## Home Screen and fullscreen racing
 

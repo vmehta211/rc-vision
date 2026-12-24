@@ -3,7 +3,7 @@ import AVFoundation
 import RCVisionCore
 
 struct RaceDisplayState {
-    var snapshot = RaceEngine().snapshot
+    var snapshot = RaceEngine(trackerBackend:.nanoTrack).snapshot
     var frameArrivalTime = 0.0
     var fresh: Bool { ProcessInfo.processInfo.systemUptime - frameArrivalTime < 0.3 }
     var visibleBox: TrackBox? { fresh ? snapshot.car?.box : nil }
@@ -16,7 +16,7 @@ struct RaceDisplayState {
 final class RaceTrackingConsumer: FrameConsumer {
     private let queue = DispatchQueue(label: "rcvision.tracking", qos: .userInitiated)
     private let lock = NSLock()
-    private let engine = RaceEngine()
+    private let engine = RaceEngine(trackerBackend:.nanoTrack)
     private var pending: TimestampedFrame?
     private var scheduled = false
     private var sourceSize: (Int,Int)?
@@ -39,6 +39,7 @@ final class RaceTrackingConsumer: FrameConsumer {
     var onAnnouncement: (String) -> Void = { _ in }
     init(metrics: Metrics) {
         self.metrics = metrics
+        queue.async { [weak self] in try? self?.engine.prepareTracker() }
         engine.onTrackDiagnostics = { [weak self] time,message in self?.recorder?.log("trackDetectionDiagnostic",timestamp:time,fields:["message":message]) }
     }
     func command(_ command: TrackingCommand, completion: ((Bool,String)->Void)? = nil) {

@@ -1,0 +1,10 @@
+NanoTrack v2 pretrained weights by HonglinChu and contributors.
+Source: HonglinChu/SiamTrackers, NanoTrack/models/nanotrackv2
+Commit: 248663fde6bf7c40190cf10ee396d5662919ecd3
+License: Apache License 2.0 (LICENSE.txt).
+The bundled Core ML packages are converted derivatives of the pinned ONNX pair.
+No custom training has been performed.
+
+Native preprocessing and tracking postprocessing follow NanoTrack/OpenCV
+TrackerNano conventions. OpenCV is licensed under Apache License 2.0.
+No OpenCV runtime, Python interpreter or third-party package is bundled.

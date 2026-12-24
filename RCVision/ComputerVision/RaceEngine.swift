@@ -3,6 +3,9 @@ import CoreVideo
 
 public struct RaceSnapshot: Codable {
     public let session: SessionSnapshot
+    public let trackerBackend:String?
+    public let modelReady:Bool?
+    public let modelPreparationMS:Double?
     public let courseRevision: String
     public let manualSeedBox: TrackBox?
     public let car: CarObservation?
@@ -16,9 +19,9 @@ public final class RaceEngine {
     private lazy var tapeDetector = TrackLayoutDetector()
     public var onTrackDiagnostics:((Double,String)->Void)?
     private var tape = TapeScanSnapshot()
-    private let tracker = CarTracker()
+    private let tracker:CarTracker
     private var boundaries = TrackBoundaryMonitor()
-    private var timer = LapTimer()
+    private var timer:LapTimer
     private var car: CarObservation?
     public private(set) var sessionActive = false
     public private(set) var lastCommandError: String?
@@ -26,12 +29,14 @@ public final class RaceEngine {
     private var manualSeedBox: TrackBox?
     private var sourceSize: (Int,Int)?
     private var latestTimestamp = 0.0
-    public init() { tracker.stop() }
+    /// Legacy Vision remains injectable for deterministic baseline comparisons.
+    public init(trackerBackend:TrackingBackend = .vision) { tracker=CarTracker(backend:trackerBackend);timer=LapTimer(stagingJitterFraction:trackerBackend == .nanoTrack ? 0.30:0.12);tracker.stop() }
+    public func prepareTracker() throws {try tracker.prepare()}
     public var snapshot: RaceSnapshot {
         let lap = timer.snapshot(at:latestTimestamp)
         let phase = !sessionActive ? "setup" : lap.startPhase
         let message = !sessionActive ? (lap.line == nil ? "Set up the track and start/finish" : "Ready — start a session when you are ready") : lap.message
-        return RaceSnapshot(session:SessionSnapshot(active:sessionActive,phase:phase,message:message),courseRevision:courseRevision,manualSeedBox:manualSeedBox,car: car, lap: timer.snapshot(at: latestTimestamp), tape:tape,boundary:boundaries.snapshot) }
+        return RaceSnapshot(session:SessionSnapshot(active:sessionActive,phase:phase,message:message),trackerBackend:tracker.backend.rawValue,modelReady:tracker.modelReady,modelPreparationMS:tracker.modelPreparationMS,courseRevision:courseRevision,manualSeedBox:manualSeedBox,car: car, lap: timer.snapshot(at: latestTimestamp), tape:tape,boundary:boundaries.snapshot) }
     @discardableResult public func apply(_ command: TrackingCommand) -> Bool {
         lastCommandError = nil
         func reject(_ message:String) -> Bool { lastCommandError = message; return false }
@@ -42,6 +47,7 @@ public final class RaceEngine {
         if command.action == "restoreResults" && (sessionActive || timer.completedLaps != 0 || boundaries.snapshot.totalIncidents != 0 || command.revision != courseRevision) { return reject("Completed results can only be restored to an empty, stopped session with the current track revision.") }
         if command.action == "start" && sessionActive { return true }
         if command.action == "start" && (timer.line == nil || tape.proposal != nil || tape.status == "scanning") { return reject("Save a start/finish line and finish track review before starting.") }
+        if command.action == "start" { do { try tracker.prepare() } catch { return reject(error.localizedDescription) } }
         switch command.action {
         case "restoreResults": timer.restoreResults(command.results!); boundaries.restoreResults(command.results!)
         case "start":

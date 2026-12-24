@@ -101,8 +101,10 @@ public struct LapTimer {
     private var lastCrossingTime: Double?
     public let minimumLapSeconds: Double
     public let hysteresis: Double
-    public init(minimumLapSeconds: Double = 2, hysteresis: Double = 0.003, requiresPractice: Bool = true) {
+    private let stagingJitterFraction:Double
+    public init(minimumLapSeconds: Double = 2, hysteresis: Double = 0.003, requiresPractice: Bool = true, stagingJitterFraction:Double = 0.12) {
         self.minimumLapSeconds = minimumLapSeconds; self.hysteresis = hysteresis; self.requiresPractice = requiresPractice
+        self.stagingJitterFraction=max(0.05,min(0.30,stagingJitterFraction))
     }
     public mutating func setLine(_ line: FinishLine) { guard line.isValid else { return }; self.line = line; reset() }
     public mutating func reset(clearLine: Bool = false) {
@@ -154,7 +156,7 @@ public struct LapTimer {
         if gateDistance >= max(0.06,min(0.15,max(box?.width ?? 0.04,box?.height ?? 0.04)*2.5)) { departedGate = true }
         let approach = -Double(direction)*distance
         let reach = max(0.06,min(0.15,max(box?.width ?? 0.04,box?.height ?? 0.04)*2))
-        let tolerance = max(0.003,min(box?.width ?? 0.025,box?.height ?? 0.025)*0.12)
+        let tolerance = max(0.003,min(0.008,min(box?.width ?? 0.025,box?.height ?? 0.025)*stagingJitterFraction))
         let eligible = departedGate && timestamp-practiceTime >= minimumLapSeconds && allowed && line.containsProjection(point) && approach > hysteresis*2 && approach <= reach
         if approach <= 0 { approachOrigin = 0 } else { approachOrigin = max(approachOrigin,approach) }
         if let start = countdownStart {
