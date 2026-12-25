@@ -29,3 +29,10 @@ Reports include per-case video PTS, source-pixel/reference hashes, executable/ma
 `index.html` is a local comparison gallery: pink reference, green prediction. `--case ID --debug` additionally exports intermediate masks for one case. Normal iteration reads compact comparisons rather than dumping logs or re-installing the app after every edit.
 
 For later pretrained-model experiments, `--predictions PROPOSALS.json` accepts an ID-to-`CourseConfiguration` map. Missing IDs count as abstentions. Identical references/frames and the same scorer apply; geometry labels must never be supplied to the model as if they were automatic predictions.
+
+The default adaptive detector now includes the bundled one-shot M-LSD bridge
+proposal. Use `--without-mlsd` for the contour/color baseline. `compare.py` also
+recognizes increased correct-gate coverage as an improvement when IoU is preserved
+and no additional false courses or incorrect gates appear. Setup scan timings
+include model work for native runs; imported predictions do not measure inference.
+See `Tools/MLSD/RESULTS.md` for measured limits of this candidate.

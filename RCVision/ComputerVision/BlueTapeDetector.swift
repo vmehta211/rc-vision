@@ -13,6 +13,8 @@ public struct TapeProposal: Codable {
     public let frameHeight: Int
     public let repairedGapPixels: Int
     public var markerComponents:Int? = nil
+    public var lineDetectionModel:String? = nil
+    public var lineDetectionMS:Double? = nil
 }
 public struct TapeScanSnapshot: Codable {
     public var status = "idle"
@@ -28,8 +30,10 @@ public final class BlueTapeDetector {
     public var onMask: ((CVPixelBuffer, Int) -> Void)?
     public enum EvidenceMode { case legacy, adaptive }
     private let evidenceMode:EvidenceMode
+    private let pretrainedLines:Bool
     private let context: CIContext
-    public init(evidenceMode:EvidenceMode = .adaptive) {
+    public init(evidenceMode:EvidenceMode = .adaptive, pretrainedLines:Bool = true) {
+        self.pretrainedLines=pretrainedLines
         self.evidenceMode = evidenceMode
         if let device = MTLCreateSystemDefaultDevice() { context = CIContext(mtlDevice:device,options:[.cacheIntermediates:false]) }
         else { context = CIContext(options:[.cacheIntermediates:false]) }
@@ -115,7 +119,19 @@ public final class BlueTapeDetector {
                 onDiagnostics?("Candidate quality \(quality), outline support \(supported)/\(total)")
                 if quality>winnerQuality {winner=proposal;winnerQuality=quality}
             }
-            if let winner {return winner}
+            if var winner {
+                if pretrainedLines,winner.startFinish == nil,let infield=winner.infield {
+                    do {
+                        let began=ProcessInfo.processInfo.systemUptime
+                        let segments=try MLSDLineDetector().segments(bytes:bytes,width:w,height:h,rowBytes:rowBytes)
+                        winner.lineDetectionModel="mlsd512Large"
+                        winner.lineDetectionMS=(ProcessInfo.processInfo.systemUptime-began)*1000
+                        winner.startFinish=CrossTrackTapeDetector(onDiagnostics:onDiagnostics).detect(segments:segments,width:w,height:h,outer:winner.outer,infield:infield)
+                        onDiagnostics?("M-LSD segments \(segments.count), processingMS \((ProcessInfo.processInfo.systemUptime-began)*1000), gate \(winner.startFinish == nil ? "absent/ambiguous":"proposed")")
+                    } catch {onDiagnostics?("M-LSD unavailable: \(error); keeping border proposal and manual finish-line fallback")}
+                }
+                return winner
+            }
         }
         throw TapeError.openOutline
     }

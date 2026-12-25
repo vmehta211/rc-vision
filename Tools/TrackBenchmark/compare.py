@@ -25,7 +25,7 @@ def summary(rows):
 old=summary(b.values());new=summary(c.values())
 regressions=sorted([{'id':k,'iouDelta':c[k]['score']['drivableIoU']-b[k]['score']['drivableIoU']} for k in b if 'drivableIoU' in b[k]['score']],key=lambda r:r['iouDelta'])
 result={'baseline':old,'candidate':new,'worstIoUDeltas':regressions[:3],
-        'batchImproves':new['falsePositives']<=old['falsePositives'] and new['detected']>=old['detected'] and new['correctGates']>=old['correctGates'] and new['incorrectGates']<=old['incorrectGates'] and (new['meanIoU'] or 0)>(old['meanIoU'] or 0)+0.01}
+        'batchImproves':new['falsePositives']<=old['falsePositives'] and new['detected']>=old['detected'] and new['correctGates']>=old['correctGates'] and new['incorrectGates']<=old['incorrectGates'] and (new['meanIoU'] or 0)>=(old['meanIoU'] or 0)-0.001 and ((new['meanIoU'] or 0)>(old['meanIoU'] or 0)+0.01 or new['correctGates']>old['correctGates'])}
 print(json.dumps(result,indent=2))
 if a.json:
     with open(a.json,'w') as f:json.dump(result,f,indent=2)

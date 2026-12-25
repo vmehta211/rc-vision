@@ -112,7 +112,7 @@ for entry in manifest.cases {
     var proposal:TapeProposal?,error:String?,prediction:CourseConfiguration?;var diagnostics:[String]=[]
     if let predictions { prediction=predictions[entry.id];guard prediction?.isValid ?? true else {fail("Invalid imported proposal: \(entry.id)")} }
     else {
-        do { let detector=TrackLayoutDetector(evidenceMode:variant == "adaptive" ? .adaptive:.legacy)
+        do { let detector=TrackLayoutDetector(evidenceMode:variant == "adaptive" ? .adaptive:.legacy,pretrainedLines: !args.contains("--without-mlsd"))
             detector.onDiagnostics={if diagnostics.count<64 {diagnostics.append(String($0.prefix(256)))}}
             if args.contains("--debug") {detector.onMask={ mask,label in png(CIImage(cvPixelBuffer:mask),out.appendingPathComponent(entry.id+"-mask-\(label).png"))}}
             proposal=try detector.detect(buffer,timestamp:pts);prediction=proposal.map{CourseConfiguration(outer:$0.outer,infield:$0.infield,startFinish:$0.startFinish)} }

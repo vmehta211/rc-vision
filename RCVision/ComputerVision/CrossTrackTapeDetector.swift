@@ -1,6 +1,6 @@
 import Foundation
 
-/// A blue cross-strip must form a supported straight bridge from outer tape to infield.
+/// A proposed cross-strip must form a supported straight bridge from outer to infield.
 /// Works in image pixels so portrait/landscape aspect ratio does not bias the fit.
 struct CrossTrackTapeDetector {
     var onDiagnostics: ((String) -> Void)?
@@ -112,6 +112,40 @@ struct CrossTrackTapeDetector {
         // Different offsets through one strip are equivalent. Two distinct cross-strips are ambiguous.
         for other in sorted.dropFirst() where other.support >= winner.support-0.08 && other.votes >= Int(Double(winner.votes)*0.65) {
             if separation(winner.line,other.line,w:w,h:h) > 8 { return nil }
+        }
+        return winner.line
+    }
+    /// Model segments only propose observed straight bridges. Border geometry still
+    /// rejects parallel corner continuations, gaps, out-of-lane spans and ambiguity.
+    func detect(segments:[MLSDLineDetector.Segment],width w:Int,height h:Int,outer:TrackPolygon,infield:TrackPolygon) -> FinishLine? {
+        guard (16...640).contains(w),(16...640).contains(h),outer.isValid,infield.isValid,segments.count<=200 else {return nil}
+        var candidates:[(line:FinishLine,score:Double,coverage:Double)]=[]
+        for segment in segments where segment.score.isFinite && segment.score>=0.1 {
+            guard [segment.a.x,segment.a.y,segment.b.x,segment.b.y].allSatisfy(\.isFinite) else {continue}
+            let sx=segment.a.x*Double(w),sy=segment.a.y*Double(h),ex=segment.b.x*Double(w),ey=segment.b.y*Double(h),length=hypot(ex-sx,ey-sy)
+            guard length>=12 else {continue}
+            let dx=(ex-sx)/length,dy=(ey-sy)/length,origin=TrackPoint(x:(sx+ex)/2/Double(w),y:(sy+ey)/2/Double(h)),direction=TrackPoint(x:dx/Double(w),y:dy/Double(h))
+            for a in intersections(origin,direction,outer) {for b in intersections(origin,direction,infield) where a*b<0 {
+                let low=min(a,b),high=max(a,b),bridge=high-low
+                guard bridge>=12,bridge<=Double(max(w,h))*0.5 else {continue}
+                let overlap=max(0,min(high,length/2)-max(low,-length/2)),coverage=overlap/bridge
+                guard coverage>=0.8,max(abs(low),abs(high))<=length/2+6 else {continue}
+                let start=TrackPoint(x:origin.x+a*direction.x,y:origin.y+a*direction.y),end=TrackPoint(x:origin.x+b*direction.x,y:origin.y+b*direction.y),line=FinishLine(a:start,b:end)
+                guard line.isValid,transverseEndpoint(start,dx:dx,dy:dy,polygon:outer,w:w,h:h),transverseEndpoint(end,dx:dx,dy:dy,polygon:infield,w:w,h:h) else {continue}
+                let trim=min(6,bridge*0.15),count=max(8,Int(bridge));var valid=0
+                for i in 0..<count {
+                    let t=low+trim+(high-low-2*trim)*Double(i)/Double(count-1),p=TrackPoint(x:origin.x+t*direction.x,y:origin.y+t*direction.y)
+                    if outer.contains(p) && !infield.contains(p) {valid+=1}
+                }
+                guard Double(valid)/Double(count)>=0.95 else {continue}
+                candidates.append((line,segment.score,coverage))
+            }}
+        }
+        candidates.sort {$0.score*$0.coverage>$1.score*$1.coverage}
+        onDiagnostics?("M-LSD supported bridge candidates: \(candidates.count)")
+        guard let winner=candidates.first else {return nil}
+        for other in candidates.dropFirst() where other.score>=winner.score*0.65 {
+            if separation(winner.line,other.line,w:w,h:h)>8 {onDiagnostics?("M-LSD cross-strips ambiguous");return nil}
         }
         return winner.line
     }

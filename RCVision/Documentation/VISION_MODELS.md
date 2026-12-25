@@ -31,3 +31,13 @@ Recommended next experiment: port the v2 backbone/head and tracker preprocessing
 NanoTrack v2 is now the production app backend through native **Core ML**, with no OpenCV/Python runtime. The earlier section describes the 0.13 offline experiment; its proposed port is implemented in `NanoTrack.swift`. See `Tools/NanoTrack/README.md` for exact conversion, input/output conventions and replay commands. The immutable template features, motion-based acquisition, geometry mask, independent size guard, bounded recovery and capture-PTS timing remain separate responsibilities. Legacy Vision is an explicit regression backend rather than an automatic substitute on model errors.
 
 Bundled inference retains float32 for the validated numerical baseline. Float16 was explored separately (observed backbone feature max difference about 0.12 on a real crop) and has not been adopted without a separate race/device comparison. Compute-unit `.all` allows Core ML to choose hardware; it does not establish actual Neural Engine/GPU placement or sustained phone throughput.
+
+## Pretrained start/finish proposals
+
+M-LSD 512 large is now bundled through native Core ML for one-shot calibration.
+It supplements a successful border proposal only when no color-supported finish
+gate exists. This is measured line evidence with topology checks, not semantic
+track recognition. The original real corpus improves from 0/15 to 2/15 correct
+gates, with 0 incorrect gates across 21 real frames and unchanged boundaries.
+Most real frames still require manual finish placement. See
+`Tools/MLSD/RESULTS.md` and the pinned license/provenance in `RCVision/Models`.

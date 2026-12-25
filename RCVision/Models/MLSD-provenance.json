@@ -1,0 +1,16 @@
+{
+  "source": "https://github.com/navervision/mlsd",
+  "commit": "453cafa09467d0272760578d35c1fda38e8895a5",
+  "checkpoint": "tflite_models/M-LSD_512_large_fp32.tflite",
+  "checkpointSHA256": "76b2ceae6b5e0000080e4846014dae1c0b653c0288cb70a852ccdc72e74c20b9",
+  "license": "Apache-2.0",
+  "conversion": "Tools/MLSD/export_coreml.py",
+  "input": "RGB 0..255 NCHW [1,4,512,512], fourth channel 1 ignored by zero stem weights",
+  "outputs": "sigmoid original center channel 7, original displacement channels 8..11; bounded Swift NMS/200 centers",
+  "packageSHA256": {
+    "Manifest.json": "a5ca0b55061412e29ec2815d68c0ca71b3eef58dd2b0680f19619ee3ce6095a6",
+    "Data/com.apple.CoreML/model.mlmodel": "bc4198bafb9587a21e0b6d99c3fb184cfef31f04ee46b25997461870257cad13",
+    "Data/com.apple.CoreML/weights/weight.bin": "9b79ca655612db9e8c9f9515ea8381c83b5a8e479501edbdcbcd0eeca2d5f623"
+  },
+  "copyright": "Copyright 2021-present NAVER Corp."
+}
