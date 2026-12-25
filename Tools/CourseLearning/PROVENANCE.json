@@ -1,0 +1,26 @@
+{
+  "edgetam": {
+    "source": "https://github.com/facebookresearch/EdgeTAM",
+    "commit": "7711e012a30a2402c4eaab637bdb00a521302c91",
+    "checkpoint": "checkpoints/edgetam.pt",
+    "sha256": "ed2d4850b8792c239689b043c47046ec239b6e808a3d9b6ae676c803fd8780df",
+    "license": "Apache-2.0",
+    "usage": "Local CPU image experiment only; no weights bundled in app"
+  },
+  "studentEncoder": {
+    "source": "https://github.com/pytorch/vision/tree/v0.17.2",
+    "weightsURL": "https://download.pytorch.org/models/mobilenet_v3_small-047dcff4.pth",
+    "sha256": "047dcff4addef86ea5bc2eff13c9614dc11f47ab1160d0a71a25e7db994f4e1f",
+    "pretraining": "ImageNet1K V1",
+    "codeLicense": "BSD-3-Clause; see upstream for pretrained-data/model terms",
+    "usage": "Local supervised transfer-learning experiment only"
+  },
+  "runtime": {
+    "python": "3.11.11",
+    "torch": "2.2.2",
+    "torchvision": "0.17.2",
+    "numpy": "1.26.4",
+    "opencv": "4.11.0"
+  },
+  "privateOutputs": "All trained checkpoints, frames, labels, galleries and raw reports remain under ignored edit/course-learning."
+}

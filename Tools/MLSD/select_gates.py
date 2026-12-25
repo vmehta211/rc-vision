@@ -32,9 +32,11 @@ def hits(origin,d,poly):
   t=cross(v-origin,e)/den;u=cross(v-origin,d)/den
   if 0<=u<=1:found.append((t,abs(cross(d,e))/max(1e-6,np.linalg.norm(e))))
  return found
-base={r['id']:r for r in json.loads(a.baseline.read_text())['cases']};predictions={};debug={}
+payload=json.loads(a.baseline.read_text())
+base={r['id']:r for r in payload['cases']} if 'cases' in payload else {k:{'proposal':v} for k,v in payload.items()}
+predictions={};debug={}
 for row in json.loads(a.segments.read_text())['cases']:
- prior=base[row['id']].get('proposal')
+ prior=base.get(row['id'],{}).get('proposal')
  if not prior:continue
  course={k:copy.deepcopy(prior[k]) for k in ['outer','infield','startFinish'] if k in prior};predictions[row['id']]=course
  if 'outer' not in course or 'infield' not in course or course.get('startFinish') is not None:continue

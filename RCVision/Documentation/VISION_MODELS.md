@@ -1,6 +1,6 @@
 # Open-source segmentation candidates
 
-This is a source/license/runtime review, not a measured model comparison. No model weights or third-party packages have been added to the app, and no custom weights have been trained. TrackBenchmark can import normalized course proposals from another detector with `--predictions` and score them against the same private labels.
+This section began as a source/license/runtime review. Subsequent sections record the NanoTrack and M-LSD integrations and the separate Mac-only course-learning experiments. Segmentation candidates in this table are not enabled in the production app. TrackBenchmark can import normalized course proposals from another detector with `--predictions` and score them against the same private labels.
 
 | Candidate | Verified upstream facts | Proposed role / remaining work |
 | --- | --- | --- |
@@ -41,3 +41,16 @@ track recognition. The original real corpus improves from 0/15 to 2/15 correct
 gates, with 0 incorrect gates across 21 real frames and unchanged boundaries.
 Most real frames still require manual finish placement. See
 `Tools/MLSD/RESULTS.md` and the pinned license/provenance in `RCVision/Models`.
+
+## Mac course-learning prototype
+
+`Tools/CourseLearning` now generates 170 procedural/derived stress cases, runs
+pretrained EdgeTAM and an image-only MobileNetV3 transfer-learning experiment, and
+exports a private visual report and a local reviewed-label editor. The frozen
+student plus EdgeTAM improves final procedural confirmation IoU 0.547 -> 0.758,
+finds 22/24 courses versus 17/24, and rejects all 18 negatives. Only one real
+course/viewpoint is available; these are not cross-course real-world accuracy
+claims. No student/EdgeTAM weights or Python dependencies are added to the app.
+Finish-line selection is still a separate unresolved problem. See
+`Tools/CourseLearning/RESULTS.md` for train/test membership, failed experiments,
+measured limits and the data required before deployment.
