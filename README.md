@@ -1,5 +1,7 @@
 # RC Vision
 
+**Course-model training:** [Visual fine-tuning walkthrough](docs/course-learning/README.md) — actual learning curves, label masks, hard-negative mining and procedural before/after examples.
+
 A native iPhone camera and local Wi-Fi MJPEG viewer for RC tracks. M1 (camera) and M2 (network streaming) are implemented, with automatic moving-car tracking, an untimed practice lap, spoken lap timing and local debug video/logs. No cloud, paid developer membership, external server, or third-party packages are needed.
 
 Default: physical rear **0.5× ultra-wide**, **1920×1080 at 30 FPS**, JPEG stream up to 1920 pixels on the long edge at 30 FPS, quality 70%, HTTP port **8080**. These are settings and benchmark targets, not measured sustained performance claims.

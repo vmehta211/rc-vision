@@ -1,5 +1,7 @@
 # Course learning lab (Mac only)
 
+**Start with the [visual fine-tuning walkthrough](../../docs/course-learning/README.md)** for actual training curves, label masks, failure examples and before/after figures that render directly on GitHub.
+
 This is an experiment, not the production detector. It generates difficult course
 scenes, trains a compact image-only segmentation model, scores normalized polygons
 with the same Swift benchmark, and writes a private interactive comparison.
@@ -80,7 +82,7 @@ edit/course-env/bin/python Tools/CourseLearning/report.py edit/course-learning/r
 open edit/course-learning/review/index.html
 ```
 
-The report embeds private images and runs entirely as a local file. Toggle
+The report embeds private images. Serve it through localhost for a reliable interactive preview; chat and GitHub file previews may not execute its JavaScript. A first-frame static fallback remains visible without JavaScript. Toggle
 reference/shipping/student outlines, inspect regressions, and filter out training
 and validation cases using the final dataset's pixel hashes. Imported scorer
 `processingMS` measures JSON handling, not neural inference; read the separate

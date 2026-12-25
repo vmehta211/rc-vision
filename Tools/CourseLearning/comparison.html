@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RC Vision · Course learning lab</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui;background:#0c171e;color:#e4f0f3}*{box-sizing:border-box}body{max-width:1280px;margin:auto;padding:24px}h1{margin:0 0 8px}p{color:#b9cbd2;line-height:1.5}.note{padding:12px 16px;background:#19272e;border-left:4px solid #efbd68}a{color:#8ce4dc}fieldset{border:0;margin:0;padding:0}.controls{display:grid;grid-template-columns:2fr 1fr 2fr;gap:12px}label.control{display:grid;gap:6px;color:#b9cbd2}select,button{font:inherit;background:#213541;color:#eef;border:1px solid #496472;border-radius:8px;padding:10px;min-width:0;width:100%}.navigation{display:flex;gap:8px;margin:12px 0;align-items:center}.navigation button{width:auto}.navigation span{margin-left:auto;color:#b9cbd2}.toggles{display:flex;flex-wrap:wrap;gap:16px;margin:12px 0}.layout{display:grid;grid-template-columns:minmax(0,3fr) minmax(240px,1fr);gap:20px;align-items:start}#view{display:block;width:100%;height:auto;background:#111;border:1px solid #30434d;border-radius:10px;user-select:none}pre{white-space:pre-wrap;line-height:1.6;background:#17262e;padding:16px;border-radius:10px;margin-top:0}h3{overflow-wrap:anywhere}details{margin-top:18px;padding:12px;border:1px solid #30434d;border-radius:8px}summary{cursor:pointer}.table-scroll{overflow:auto}table{border-collapse:collapse;width:100%;margin:12px 0;font-size:14px}td,th{white-space:nowrap;text-align:left;border-bottom:1px solid #30434d;padding:10px}.pink{color:#ff80df}.orange{color:#ffb763}.green{color:#59eda4}small{color:#9db4bf}#status{color:#f4c57b}#status:empty{display:none}@media(max-width:800px){body{padding:14px}.controls{grid-template-columns:1fr}.layout{grid-template-columns:1fr}.layout h3{margin-top:0}.navigation span{font-size:13px}h1{font-size:26px}}
+</style></head><body>
+<h1>Course learning lab</h1>
+<p>Compare the previous detector with the Mac prototype, one frame at a time. <a href="https://github.com/vmehta211/rc-vision/tree/main/docs/course-learning">See how it was fine-tuned →</a></p>
+<p class="note">Mac prototype. Only one real course/viewpoint is represented in captured footage. Procedural scenes are stress tests, not independent real-world validation. The student predicts boundaries; finish-line selection is separate.</p>
+<noscript><p class="note">This preview does not run JavaScript. The first comparison is shown below. Use the GitHub visual walkthrough above for static images, or open this report through the local HTTP preview for interactive controls.</p></noscript>
+<p id="status" role="alert"></p>
+<fieldset id="report-controls" disabled>
+<div class="controls">
+<label class="control" for="suite">Test suite<select id="suite"><option>__INITIAL_SUITE__</option></select></label>
+<label class="control" for="filter">Case filter<select id="filter"><option value="all">All cases (includes training)</option><option value="heldout">Excluded from training/validation</option><option value="regressions">Overlap regressions</option><option value="negative">Negative / ambiguous scenes</option></select></label>
+<label class="control" for="case">Frame<select id="case"><option>__INITIAL_TITLE__</option></select></label>
+</div>
+<div class="navigation"><button id="prev">Previous</button><button id="next">Next</button><span id="position"></span></div>
+<div class="toggles"><label class="pink"><input id="reference" type="checkbox" checked>Reference</label><label class="orange"><input id="baseline" type="checkbox" checked>Previous detector</label><label class="green"><input id="student" type="checkbox" checked>Prototype</label><label><input id="ignore" type="checkbox" checked>Uncertain regions</label></div>
+</fieldset>
+<div class="layout"><svg id="view" role="img" aria-label="Course comparison" viewBox="__INITIAL_BOX__">__INITIAL_VIEW__</svg><aside><h3 id="title">__INITIAL_TITLE__</h3><pre id="metrics">__INITIAL_METRICS__</pre><button id="download" disabled>Download prediction JSON</button><p>Check missed corners, unwanted infield exclusions, and accepted non-courses. An improved average can hide individual regressions.</p></aside></div>
+<details><summary>All benchmark results</summary><div class="table-scroll" id="summary"></div></details>
+<details><summary>Training curve and split details</summary><div id="training"></div></details>
+<p><small>Overlap = driving-area intersection over union. Positive abstentions count as zero. “Excluded from training/validation” uses pixel hashes in the final dataset. Earlier inspected tests are not a blind final test. Private report: the full gallery embeds home footage; keep it local.</small></p>
+<script type="application/json" id="comparison-data">__DATA__</script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+let DATA,visible=[],index=0;
+const percent=value=>Number.isFinite(value)?(value*100).toFixed(1)+'%':'—';
+function metrics(score){
+ if(score.drivableIoU===undefined)return 'Non-course accepted: '+score.falsePositive;
+ return 'Overlap: '+percent(score.drivableIoU)+'\nBoundary error: '+score.boundaryMeanPixels.toFixed(1)+' px\nDriving surface wrongly excluded: '+percent(score.falseInfieldExclusion);
+}
+function shape(course,color,c){
+ if(!course)return '';let svg='';
+ for(const key of ['outer','infield'])if(course[key])svg+='<polygon points="'+course[key].points.map(p=>p.x*c.w+','+p.y*c.h).join(' ')+'" fill="none" stroke="'+color+'" stroke-width="2"/>';
+ if(course.startFinish){const l=course.startFinish;svg+='<line x1="'+l.a.x*c.w+'" y1="'+l.a.y*c.h+'" x2="'+l.b.x*c.w+'" y2="'+l.b.y*c.h+'" stroke="'+color+'" stroke-width="4"/>'}
+ return svg;
+}
+function draw(){
+ const c=visible[index];$('prev').disabled=$('next').disabled=!c;
+ if(!c){$('view').innerHTML='';$('title').textContent='No matching cases';$('metrics').textContent='Choose another filter.';$('position').textContent='0 frames';$('download').disabled=true;return}
+ $('download').disabled=false;$('case').value=String(index);$('view').setAttribute('viewBox','0 0 '+c.w+' '+c.h);$('view').style.aspectRatio=c.w+' / '+c.h;
+ let svg='<image href="'+c.image+'" width="'+c.w+'" height="'+c.h+'"/>';
+ if($('ignore').checked)for(const p of c.ignored)svg+='<polygon points="'+p.points.map(p=>p.x*c.w+','+p.y*c.h).join(' ')+'" fill="#fff" fill-opacity=".25"/>';
+ for(const [key,color] of [['reference','#ff80df'],['baseline','#ffb763'],['student','#59eda4']])if($(key).checked)svg+=shape(c[key],color,c);
+ $('view').innerHTML=svg;$('title').textContent=c.id;$('position').textContent=(index+1)+' of '+visible.length+' frames';
+ $('metrics').textContent=c.split+' · '+c.session+'\n\nPrevious detector\n'+metrics(c.before)+'\n\nPrototype\n'+metrics(c.after)+'\n\nOverlap change: '+(c.delta*100).toFixed(1)+' points';
+}
+function options(){
+ const filter=$('filter').value;visible=DATA.cases.filter(c=>c.suite===$('suite').value&&(filter==='all'||filter==='heldout'&&['test','not-in-training-dataset'].includes(c.split)||filter==='regressions'&&c.delta<-.01||filter==='negative'&&!c.reference));index=0;
+ $('case').replaceChildren(...visible.map((c,i)=>new Option(c.id,String(i))));draw();
+}
+function table(){
+ const table=document.createElement('table');table.innerHTML='<thead><tr><th>Suite</th><th>Previous overlap</th><th>Prototype overlap</th><th>Courses found</th><th>False courses</th></tr></thead>';
+ const body=document.createElement('tbody');
+ for(const r of DATA.summary){const row=document.createElement('tr');for(const text of [r.suite,percent(r.baseline.drivingIoU),percent(r.student.drivingIoU),r.baseline.detected+' → '+r.student.detected+' / '+r.student.positive,r.baseline.falseCourses+' → '+r.student.falseCourses+' / '+r.student.negative]){const cell=document.createElement('td');cell.textContent=text;row.append(cell)}body.append(row)}
+ table.append(body);$('summary').replaceChildren(table);
+}
+try{
+ DATA=JSON.parse($('comparison-data').textContent);
+ $('suite').replaceChildren(...DATA.summary.map(r=>new Option(r.suite,r.suite)));
+ const fresh=DATA.summary.find(r=>r.suite.includes('Fresh-confirmation'));if(fresh)$('suite').value=fresh.suite;
+ $('suite').onchange=options;$('filter').onchange=options;$('case').onchange=()=>{index=Number($('case').value);draw()};
+ $('next').onclick=()=>{index=(index+1)%visible.length;draw()};$('prev').onclick=()=>{index=(index+visible.length-1)%visible.length;draw()};
+ for(const key of ['reference','baseline','student','ignore'])$(key).onchange=draw;
+ $('download').onclick=()=>{const c=visible[index];if(!c)return;const link=document.createElement('a');link.href=URL.createObjectURL(new Blob([JSON.stringify({id:c.id,course:c.student,source:'unreviewed-model-prediction'},null,2)],{type:'application/json'}));link.download=c.id+'-prediction.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000)};
+ if(DATA.training){const rows=DATA.training.history,last=rows[rows.length-1],points=rows.map(r=>(20+r.step/last.step*720)+','+(190-r.validationDrivingIoU*160)).join(' ');$('training').innerHTML='<p>Validation mask overlap; not the final polygon benchmark. Test labels loaded: '+DATA.training.testLabelsLoaded+'. Real courses: '+DATA.training.realCourseCount+'.</p><svg viewBox="0 0 760 220" width="100%"><path d="M20 20V190H750" stroke="#789" fill="none"/><polyline points="'+points+'" fill="none" stroke="#59eda4" stroke-width="3"/><text x="24" y="213" fill="#abc">Training steps →</text></svg>'}
+ table();options();$('report-controls').disabled=false;
+}catch(error){$('status').textContent='The interactive controls could not start: '+error.message+'. The static first frame remains available. Use the GitHub visual walkthrough linked above.'}
+</script></body></html>

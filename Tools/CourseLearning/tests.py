@@ -33,5 +33,24 @@ class LearningToolsTests(unittest.TestCase):
    model=CourseNet(pretrained=False);checkpoint=root/'test.pt';torch.save({'state':model.state_dict(),'size':128},checkpoint)
    result=subprocess.run([sys.executable,str(HERE/'infer.py'),str(manifest),str(checkpoint),str(root/'out')],capture_output=True,text=True)
    self.assertEqual(result.returncode,0,result.stderr);self.assertFalse(json.loads((root/'out/inference.json').read_text())['labelsRead'])
+ def test_report_has_static_fallback_and_safe_json(self):
+  from html.parser import HTMLParser
+  class EmbeddedJSON(HTMLParser):
+   def __init__(self):super().__init__();self.active=False;self.data=''
+   def handle_starttag(self,tag,attrs):
+    if tag=='script' and dict(attrs).get('id')=='comparison-data':self.active=True
+   def handle_endtag(self,tag):
+    if tag=='script':self.active=False
+   def handle_data(self,text):
+    if self.active:self.data+=text
+  with tempfile.TemporaryDirectory() as directory:
+   root=Path(directory);self.fixture(root);manifest=root/'manifest.json';manifest.write_text(json.dumps({'version':1,'cases':[{'id':'a','session':'a','split':'heldout','frame':'frame.rcframe'}]}))
+   score={'detected':False,'falsePositive':False,'gateExpected':False,'gateDetected':False}
+   report={'manifestSHA256':'same-input','cases':[{'id':'a','frameSHA256':'same-pixels','split':'heldout','score':score}]}
+   path=root/'score.json';path.write_text(json.dumps(report));pred=root/'pred.json';pred.write_text('{}');name='Example </script> suite'
+   result=subprocess.run([sys.executable,str(HERE/'report.py'),str(root/'out'),'--suite',name,str(manifest),str(path),str(path),str(pred)],capture_output=True,text=True)
+   self.assertEqual(result.returncode,0,result.stderr);page=(root/'out/index.html').read_text();parser=EmbeddedJSON();parser.feed(page)
+   self.assertEqual(json.loads(parser.data)['summary'][0]['suite'],name)
+   self.assertIn('<noscript>',page);self.assertIn('data:image/jpeg;base64,',page);self.assertNotIn('__INITIAL_',page)
 if __name__=='__main__':
  torch.set_num_threads(2);unittest.main()

@@ -1,0 +1,551 @@
+{
+  "schema": 1,
+  "scope": "Actual numeric logs; figures contain only verified procedural media. No home footage, raw training IDs or model weights are exported.",
+  "seed": 2501,
+  "encoderWarmupSteps": 400,
+  "fineTuneSteps": 800,
+  "batch": 6,
+  "inputSize": 192,
+  "headLearningRate": 0.001,
+  "encoderLearningRate": 3e-05,
+  "loss": "weighted cross entropy + 0.5*(road Dice loss + infield Dice loss) + 0.2*presence BCE",
+  "initialSplit": {
+    "train": 70,
+    "validation": 11,
+    "test": 35
+  },
+  "afterHardNegativeMiningSplit": {
+    "train": 70,
+    "validation": 14,
+    "test": 32
+  },
+  "longRunHistory": [
+    {
+      "step": 30,
+      "trainLoss": 0.47604531049728394,
+      "validationDrivingIoU": 0.5536991640082938,
+      "validationFalseCourseRate": 0.0,
+      "unfrozenLastBlocks": false,
+      "wallSeconds": 2.703973164781928
+    },
+    {
+      "step": 60,
+      "trainLoss": 0.45514777302742004,
+      "validationDrivingIoU": 0.5851525903933156,
+      "validationFalseCourseRate": 0.0,
+      "unfrozenLastBlocks": false,
+      "wallSeconds": 5.5798621736466885
+    },
+    {
+      "step": 90,
+      "trainLoss": 0.47347185015678406,
+      "validationDrivingIoU": 0.6641704213468335,
+      "validationFalseCourseRate": 0.0,
+      "unfrozenLastBlocks": false,
+      "wallSeconds": 8.488718225620687
+    },
+    {
+      "step": 120,
+      "trainLoss": 0.3116213083267212,
+      "validationDrivingIoU": 0.6359571649368966,
+      "validationFalseCourseRate": 0.0,
+      "unfrozenLastBlocks": false,
+      "wallSeconds": 11.341071758419275
+    },
+    {
+      "step": 150,
+      "trainLoss": 0.34527063369750977,
+      "validationDrivingIoU": 0.7012210635477069,
+      "validationFalseCourseRate": 0.0,
+      "unfrozenLastBlocks": false,
+      "wallSeconds": 14.297715935856104
+    },
+    {
+      "step": 180,
+      "trainLoss": 0.48965251445770264,
+      "validationDrivingIoU": 0.6980330969629954,
+      "validationFalseCourseRate": 0.0,
+      "unfrozenLastBlocks": false,
+      "wallSeconds": 17.261252211406827
+    },
+    {
+      "step": 210,
+      "trainLoss": 0.36531317234039307,
+      "validationDrivingIoU": 0.7069298097315909,
+      "validationFalseCourseRate": 0.0,
+      "unfrozenLastBlocks": false,
+      "wallSeconds": 20.056236639618874
+    },
+    {
+      "step": 240,
+      "trainLoss": 0.5140628218650818,
+      "validationDrivingIoU": 0.7197500251128349,
+      "validationFalseCourseRate": 0.0,
+      "unfrozenLastBlocks": false,
+      "wallSeconds": 22.96676946710795
+    },
+    {
+      "step": 270,
+      "trainLoss": 0.4279477000236511,
+      "validationDrivingIoU": 0.701120373878424,
+      "validationFalseCourseRate": 0.0,
+      "unfrozenLastBlocks": false,
+      "wallSeconds": 26.294670418836176
+    },
+    {
+      "step": 300,
+      "trainLoss": 0.9885567426681519,
+      "validationDrivingIoU": 0.7059383928793929,
+      "validationFalseCourseRate": 0.0,
+      "unfrozenLastBlocks": false,
+      "wallSeconds": 29.26975329220295
+    },
+    {
+      "step": 330,
+      "trainLoss": 0.2917591631412506,
+      "validationDrivingIoU": 0.7066280995504229,
+      "validationFalseCourseRate": 0.0,
+      "unfrozenLastBlocks": false,
+      "wallSeconds": 32.0922941705212
+    },
+    {
+      "step": 360,
+      "trainLoss": 0.45200008153915405,
+      "validationDrivingIoU": 0.6966558738512676,
+      "validationFalseCourseRate": 0.0,
+      "unfrozenLastBlocks": false,
+      "wallSeconds": 34.998463737778366
+    },
+    {
+      "step": 390,
+      "trainLoss": 0.25618234276771545,
+      "validationDrivingIoU": 0.7112034337906293,
+      "validationFalseCourseRate": 0.0,
+      "unfrozenLastBlocks": false,
+      "wallSeconds": 37.87525420449674
+    },
+    {
+      "step": 420,
+      "trainLoss": 0.3741946816444397,
+      "validationDrivingIoU": 0.7304366904576369,
+      "validationFalseCourseRate": 0.0,
+      "unfrozenLastBlocks": true,
+      "wallSeconds": 41.88251751754433
+    },
+    {
+      "step": 450,
+      "trainLoss": 0.24580225348472595,
+      "validationDrivingIoU": 0.7453189651347862,
+      "validationFalseCourseRate": 0.0,
+      "unfrozenLastBlocks": true,
+      "wallSeconds": 46.43177598621696
+    },
+    {
+      "step": 480,
+      "trainLoss": 0.2402375042438507,
+      "validationDrivingIoU": 0.7426570012434439,
+      "validationFalseCourseRate": 0.0,
+      "unfrozenLastBlocks": true,
+      "wallSeconds": 51.28738584276289
+    },
+    {
+      "step": 510,
+      "trainLoss": 0.3512018024921417,
+      "validationDrivingIoU": 0.7808268772373829,
+      "validationFalseCourseRate": 0.0,
+      "unfrozenLastBlocks": true,
+      "wallSeconds": 58.00640592072159
+    },
+    {
+      "step": 540,
+      "trainLoss": 0.23975975811481476,
+      "validationDrivingIoU": 0.7879071410281455,
+      "validationFalseCourseRate": 0.0,
+      "unfrozenLastBlocks": true,
+      "wallSeconds": 62.5927407592535
+    },
+    {
+      "step": 570,
+      "trainLoss": 0.20174233615398407,
+      "validationDrivingIoU": 0.7831438754691672,
+      "validationFalseCourseRate": 0.0,
+      "unfrozenLastBlocks": true,
+      "wallSeconds": 67.0987988691777
+    },
+    {
+      "step": 600,
+      "trainLoss": 0.24847795069217682,
+      "validationDrivingIoU": 0.7692757062044989,
+      "validationFalseCourseRate": 0.0,
+      "unfrozenLastBlocks": true,
+      "wallSeconds": 71.51166425552219
+    },
+    {
+      "step": 630,
+      "trainLoss": 0.25184130668640137,
+      "validationDrivingIoU": 0.7893180228666048,
+      "validationFalseCourseRate": 0.0,
+      "unfrozenLastBlocks": true,
+      "wallSeconds": 76.01339961774647
+    },
+    {
+      "step": 660,
+      "trainLoss": 0.2725526690483093,
+      "validationDrivingIoU": 0.8042466209357293,
+      "validationFalseCourseRate": 0.0,
+      "unfrozenLastBlocks": true,
+      "wallSeconds": 80.86181135568768
+    },
+    {
+      "step": 690,
+      "trainLoss": 0.2489696443080902,
+      "validationDrivingIoU": 0.804581147260004,
+      "validationFalseCourseRate": 0.0,
+      "unfrozenLastBlocks": true,
+      "wallSeconds": 86.09989081695676
+    },
+    {
+      "step": 720,
+      "trainLoss": 0.2769099771976471,
+      "validationDrivingIoU": 0.814340838710804,
+      "validationFalseCourseRate": 0.0,
+      "unfrozenLastBlocks": true,
+      "wallSeconds": 90.65924086049199
+    },
+    {
+      "step": 750,
+      "trainLoss": 0.1287674903869629,
+      "validationDrivingIoU": 0.8260075064962377,
+      "validationFalseCourseRate": 0.0,
+      "unfrozenLastBlocks": true,
+      "wallSeconds": 95.22441277466714
+    },
+    {
+      "step": 780,
+      "trainLoss": 0.19269175827503204,
+      "validationDrivingIoU": 0.8336385749976831,
+      "validationFalseCourseRate": 0.0,
+      "unfrozenLastBlocks": true,
+      "wallSeconds": 99.97339151706547
+    },
+    {
+      "step": 810,
+      "trainLoss": 0.300367146730423,
+      "validationDrivingIoU": 0.8240023847048673,
+      "validationFalseCourseRate": 0.0,
+      "unfrozenLastBlocks": true,
+      "wallSeconds": 104.85322391986847
+    },
+    {
+      "step": 840,
+      "trainLoss": 0.13745342195034027,
+      "validationDrivingIoU": 0.8115665091258081,
+      "validationFalseCourseRate": 0.0,
+      "unfrozenLastBlocks": true,
+      "wallSeconds": 110.7330042142421
+    },
+    {
+      "step": 870,
+      "trainLoss": 0.22039243578910828,
+      "validationDrivingIoU": 0.8373539469598573,
+      "validationFalseCourseRate": 0.0,
+      "unfrozenLastBlocks": true,
+      "wallSeconds": 115.76530205085874
+    },
+    {
+      "step": 900,
+      "trainLoss": 0.18384115397930145,
+      "validationDrivingIoU": 0.852387046755019,
+      "validationFalseCourseRate": 0.0,
+      "unfrozenLastBlocks": true,
+      "wallSeconds": 121.09457363467664
+    },
+    {
+      "step": 930,
+      "trainLoss": 0.08527260273694992,
+      "validationDrivingIoU": 0.860041491667993,
+      "validationFalseCourseRate": 0.0,
+      "unfrozenLastBlocks": true,
+      "wallSeconds": 127.27293378766626
+    },
+    {
+      "step": 960,
+      "trainLoss": 0.11287769675254822,
+      "validationDrivingIoU": 0.8595892743602547,
+      "validationFalseCourseRate": 0.0,
+      "unfrozenLastBlocks": true,
+      "wallSeconds": 132.77996788918972
+    },
+    {
+      "step": 990,
+      "trainLoss": 0.11831007152795792,
+      "validationDrivingIoU": 0.84672628526076,
+      "validationFalseCourseRate": 0.0,
+      "unfrozenLastBlocks": true,
+      "wallSeconds": 138.32989998161793
+    },
+    {
+      "step": 1020,
+      "trainLoss": 0.14588497579097748,
+      "validationDrivingIoU": 0.8532599683118147,
+      "validationFalseCourseRate": 0.0,
+      "unfrozenLastBlocks": true,
+      "wallSeconds": 143.8168020537123
+    },
+    {
+      "step": 1050,
+      "trainLoss": 0.14324872195720673,
+      "validationDrivingIoU": 0.8628725267159875,
+      "validationFalseCourseRate": 0.0,
+      "unfrozenLastBlocks": true,
+      "wallSeconds": 148.46385192219168
+    },
+    {
+      "step": 1080,
+      "trainLoss": 0.20615527033805847,
+      "validationDrivingIoU": 0.855998573736916,
+      "validationFalseCourseRate": 0.0,
+      "unfrozenLastBlocks": true,
+      "wallSeconds": 153.15658052265644
+    },
+    {
+      "step": 1110,
+      "trainLoss": 0.05894891917705536,
+      "validationDrivingIoU": 0.8543995464729472,
+      "validationFalseCourseRate": 0.0,
+      "unfrozenLastBlocks": true,
+      "wallSeconds": 157.7680330425501
+    },
+    {
+      "step": 1140,
+      "trainLoss": 0.10110367834568024,
+      "validationDrivingIoU": 0.8649316588311748,
+      "validationFalseCourseRate": 0.0,
+      "unfrozenLastBlocks": true,
+      "wallSeconds": 161.97170310281217
+    },
+    {
+      "step": 1170,
+      "trainLoss": 0.16323550045490265,
+      "validationDrivingIoU": 0.8602093463385073,
+      "validationFalseCourseRate": 0.0,
+      "unfrozenLastBlocks": true,
+      "wallSeconds": 167.32952027302235
+    },
+    {
+      "step": 1200,
+      "trainLoss": 0.08783818781375885,
+      "validationDrivingIoU": 0.8722502993994456,
+      "validationFalseCourseRate": 0.0,
+      "unfrozenLastBlocks": true,
+      "wallSeconds": 171.7493182392791
+    }
+  ],
+  "pilotHistory": [
+    {
+      "step": 30,
+      "trainLoss": 0.6455173492431641,
+      "validationDrivingIoU": 0.5389061722826345,
+      "validationFalseCourseRate": 0.0,
+      "unfrozenLastBlocks": false,
+      "wallSeconds": 1.9573688292875886
+    },
+    {
+      "step": 60,
+      "trainLoss": 0.5849205851554871,
+      "validationDrivingIoU": 0.5972490037514053,
+      "validationFalseCourseRate": 0.0,
+      "unfrozenLastBlocks": false,
+      "wallSeconds": 3.8919606572017074
+    },
+    {
+      "step": 90,
+      "trainLoss": 0.2839551568031311,
+      "validationDrivingIoU": 0.6570882114742242,
+      "validationFalseCourseRate": 0.0,
+      "unfrozenLastBlocks": true,
+      "wallSeconds": 6.179361657239497
+    },
+    {
+      "step": 120,
+      "trainLoss": 0.32430657744407654,
+      "validationDrivingIoU": 0.6832634416718255,
+      "validationFalseCourseRate": 0.0,
+      "unfrozenLastBlocks": true,
+      "wallSeconds": 9.635686030611396
+    },
+    {
+      "step": 150,
+      "trainLoss": 0.4476127028465271,
+      "validationDrivingIoU": 0.6728056650410833,
+      "validationFalseCourseRate": 0.0,
+      "unfrozenLastBlocks": true,
+      "wallSeconds": 12.686532999388874
+    },
+    {
+      "step": 180,
+      "trainLoss": 0.3280664384365082,
+      "validationDrivingIoU": 0.6581321339315186,
+      "validationFalseCourseRate": 0.0,
+      "unfrozenLastBlocks": true,
+      "wallSeconds": 15.712191969156265
+    },
+    {
+      "step": 210,
+      "trainLoss": 0.5404026508331299,
+      "validationDrivingIoU": 0.6849258422332575,
+      "validationFalseCourseRate": 0.0,
+      "unfrozenLastBlocks": true,
+      "wallSeconds": 18.68296304065734
+    },
+    {
+      "step": 240,
+      "trainLoss": 0.3902062475681305,
+      "validationDrivingIoU": 0.6889675144477452,
+      "validationFalseCourseRate": 0.0,
+      "unfrozenLastBlocks": true,
+      "wallSeconds": 22.274017933756113
+    }
+  ],
+  "presenceHistory": [
+    {
+      "step": 30,
+      "loss": 0.010261348448693752,
+      "validation": {
+        "tp": 11,
+        "tn": 3,
+        "fp": 0,
+        "fn": 0,
+        "recall": 1.0,
+        "specificity": 1.0
+      },
+      "training": {
+        "tp": 52,
+        "tn": 18,
+        "fp": 0,
+        "fn": 0,
+        "recall": 1.0,
+        "specificity": 1.0
+      },
+      "wallSeconds": 2.457678413949907
+    },
+    {
+      "step": 60,
+      "loss": 0.0008154584793373942,
+      "validation": {
+        "tp": 11,
+        "tn": 3,
+        "fp": 0,
+        "fn": 0,
+        "recall": 1.0,
+        "specificity": 1.0
+      },
+      "training": {
+        "tp": 52,
+        "tn": 18,
+        "fp": 0,
+        "fn": 0,
+        "recall": 1.0,
+        "specificity": 1.0
+      },
+      "wallSeconds": 4.795249165035784
+    },
+    {
+      "step": 90,
+      "loss": 0.0008498748647980392,
+      "validation": {
+        "tp": 11,
+        "tn": 3,
+        "fp": 0,
+        "fn": 0,
+        "recall": 1.0,
+        "specificity": 1.0
+      },
+      "training": {
+        "tp": 52,
+        "tn": 18,
+        "fp": 0,
+        "fn": 0,
+        "recall": 1.0,
+        "specificity": 1.0
+      },
+      "wallSeconds": 7.069684739224613
+    },
+    {
+      "step": 120,
+      "loss": 0.0013218660606071353,
+      "validation": {
+        "tp": 11,
+        "tn": 3,
+        "fp": 0,
+        "fn": 0,
+        "recall": 1.0,
+        "specificity": 1.0
+      },
+      "training": {
+        "tp": 52,
+        "tn": 18,
+        "fp": 0,
+        "fn": 0,
+        "recall": 1.0,
+        "specificity": 1.0
+      },
+      "wallSeconds": 9.294908198527992
+    },
+    {
+      "step": 150,
+      "loss": 0.0027573909610509872,
+      "validation": {
+        "tp": 11,
+        "tn": 3,
+        "fp": 0,
+        "fn": 0,
+        "recall": 1.0,
+        "specificity": 1.0
+      },
+      "training": {
+        "tp": 52,
+        "tn": 18,
+        "fp": 0,
+        "fn": 0,
+        "recall": 1.0,
+        "specificity": 1.0
+      },
+      "wallSeconds": 11.427995532751083
+    },
+    {
+      "step": 180,
+      "loss": 0.00019074448209721595,
+      "validation": {
+        "tp": 11,
+        "tn": 3,
+        "fp": 0,
+        "fn": 0,
+        "recall": 1.0,
+        "specificity": 1.0
+      },
+      "training": {
+        "tp": 52,
+        "tn": 18,
+        "fp": 0,
+        "fn": 0,
+        "recall": 1.0,
+        "specificity": 1.0
+      },
+      "wallSeconds": 13.635528794489801
+    }
+  ],
+  "geometryWeightsBitwiseUnchanged": true,
+  "testLabelsLoadedByTraining": false,
+  "realCourseCount": 1,
+  "confirmationExamples": [
+    "procedural-validation-kidney-5",
+    "procedural-validation-hook-0",
+    "procedural-validation-diamond-infield-1"
+  ],
+  "sourceLogSHA256": {
+    "pilot/training.json": "7073cb72b8d730afae4417a56a08c088c43eed6c5c74b19c22e2998d2e307cf4",
+    "pilot-v2/training.json": "c2c024f28e47846804e3f1286f6f23b85e145f3e9252db10fe5ba096495b507b",
+    "pilot-v3-presence/training.json": "168425d8e8f58dabfb6c304da29fe79cd973a2eabc89356bc8f4880de6dbc7f5"
+  }
+}
