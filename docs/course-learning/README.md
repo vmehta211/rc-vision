@@ -6,7 +6,7 @@ This page renders directly on GitHub. It requires no JavaScript, local file prev
 
 ## 1. Which model actually changed?
 
-![Architecture: an ImageNet encoder feeds a newly trained region decoder and a course-presence head; optional EdgeTAM stays frozen.](assets/architecture.png)
+![Architecture: an ImageNet encoder feeds a newly trained region decoder and a course-presence head; optional EdgeTAM stays frozen.](https://raw.githubusercontent.com/vmehta211/rc-vision/ac1fd3b94c6b2377c70500cfcd99b278df8aa66c/docs/course-learning/assets/architecture.png)
 
 | Component | Starting point | What we did |
 | --- | --- | --- |
@@ -22,7 +22,7 @@ Training a new head on frozen features is *transfer learning*. Updating the pret
 
 ## 2. What did it learn from?
 
-![A procedural course image, its known outer/infield outlines, and the actual colored pixel-label mask used for training.](assets/labels.png)
+![A procedural course image, its known outer/infield outlines, and the actual colored pixel-label mask used for training.](https://raw.githubusercontent.com/vmehta211/rc-vision/ac1fd3b94c6b2377c70500cfcd99b278df8aa66c/docs/course-learning/assets/labels.png)
 
 The training target is the **driving area**, not just the tape’s color:
 
@@ -37,7 +37,7 @@ For captured images, masks came from the user-reviewed course geometry. Procedur
 
 The original dataset contained **116 samples: 70 training, 11 validation, 35 test**. Whole recording sessions and procedural layout families stayed together. Exact duplicated pixels across partitions are rejected. Different recordings of the same physical course are still the **same course**, not independent evidence of generalization.
 
-![Procedural examples showing different layouts, perspective, shadows, colors and negative room scenes.](assets/stress-cases.png)
+![Procedural examples showing different layouts, perspective, shadows, colors and negative room scenes.](https://raw.githubusercontent.com/vmehta211/rc-vision/ac1fd3b94c6b2377c70500cfcd99b278df8aa66c/docs/course-learning/assets/stress-cases.png)
 
 Training augmentation applied the same spatial transform to the image and mask: horizontal flips, rotations up to 18°, scale 0.8–1.1, and translation up to 7%. Exposure, channel balance and noise varied separately. This increases variation; it does not create a genuinely new captured room or course.
 
@@ -45,7 +45,7 @@ Training augmentation applied the same spatial transform to the image and mask: 
 
 ## 3. The actual optimization run
 
-![Actual validation mask-overlap and training-loss curves. The first 400 steps freeze the encoder; the remaining 800 fine-tune its last blocks.](assets/learning-curve.png)
+![Actual validation mask-overlap and training-loss curves. The first 400 steps freeze the encoder; the remaining 800 fine-tune its last blocks.](https://raw.githubusercontent.com/vmehta211/rc-vision/ac1fd3b94c6b2377c70500cfcd99b278df8aa66c/docs/course-learning/assets/learning-curve.png)
 
 | Phase | Steps in the longer run | Weights that could change |
 | --- | --- | --- |
@@ -62,7 +62,7 @@ An earlier **240-step, 160 × 160 pilot** finished at 68.90%. The longer run cha
 
 ## 4. A real failure in the experiment: rugs
 
-![A procedural rug falsely accepted before hard-negative training and rejected afterward.](assets/hard-negative.png)
+![A procedural rug falsely accepted before hard-negative training and rejected afterward.](https://raw.githubusercontent.com/vmehta211/rc-vision/ac1fd3b94c6b2377c70500cfcd99b278df8aa66c/docs/course-learning/assets/hard-negative.png)
 
 The model found course regions, but also accepted rugs as courses. On the illustrated discovery example, its uncalibrated course-presence score changed from **0.683** to **0.048** after classifier retraining. The fixed acceptance threshold is 0.5.
 
@@ -86,7 +86,7 @@ A new procedural confirmation batch was generated and evaluated after freezing t
 
 Abstentions on positives count as zero overlap. The two misses were one course-presence abstention and one polygon/topology rejection. These are **procedural stress-test results**, not proof of accuracy on another real course.
 
-![Worst, median and best confirmation improvements, including a case where the previous detector is more accurate.](assets/confirmation.png)
+![Worst, median and best confirmation improvements, including a case where the previous detector is more accurate.](https://raw.githubusercontent.com/vmehta211/rc-vision/ac1fd3b94c6b2377c70500cfcd99b278df8aa66c/docs/course-learning/assets/confirmation.png)
 
 The top row deliberately retains the largest overlap regression. A better average does not mean the prototype is better on every image.
 
